@@ -498,7 +498,7 @@ function showOverlay(html: string) {
 const hideOverlay = () => (overlay.hidden = true);
 
 type SeatKind = 'human' | AiLevel | 'off';
-const SEAT_LABEL: Record<SeatKind, string> = { human: 'Human', easy: 'AI · Easy', normal: 'AI · Normal', hard: 'AI · Hard', off: 'Off' };
+const SEAT_LABEL: Record<SeatKind, string> = { human: 'Human', easy: 'AI · Easy', normal: 'AI · Normal', hard: 'AI · Hard', veryhard: 'AI · Very hard', off: 'Off' };
 const setup = { seats: ['human', 'normal', 'normal', 'normal', 'normal', 'normal'] as SeatKind[] };
 
 function showSetup() {
@@ -526,7 +526,7 @@ function showSetup() {
   $('game-settings').onclick = showGameSettings;
   overlay.querySelectorAll<HTMLButtonElement>('[data-seat]').forEach((b) => (b.onclick = () => {
     const p = +b.dataset.seat!;
-    const order: SeatKind[] = p < 2 ? ['human', 'easy', 'normal', 'hard'] : ['human', 'easy', 'normal', 'hard', 'off'];
+    const order: SeatKind[] = p < 2 ? ['human', 'easy', 'normal', 'hard', 'veryhard'] : ['human', 'easy', 'normal', 'hard', 'veryhard', 'off'];
     setup.seats[p] = order[(order.indexOf(setup.seats[p]) + 1) % order.length];
     showSetup();
   }));

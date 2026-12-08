@@ -26,7 +26,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 | 12 | Huts | Tap the Castle button twice to hold a hut instead. Hut: +4 income per round, no defence. Cost = 12 + 2 × huts already in that territory at the moment of building. Captured huts are destroyed. |
 | 13 | Movement | One move per unit per turn, range 4 tiles. |
 | 14 | Towers & castles | The old 15-coin castle is now the **tower** (defence 2). New **castle**: 32 coins, defence 3, no upkeep. Building button cycles hut → tower → castle; it shows the held building. |
-| 15 | AI levels | Easy / Normal / Hard, chosen per tribe on the setup screen. |
+| 15 | AI levels | Easy / Normal / Hard / Very hard, chosen per tribe on the setup screen. |
 | 16 | Setup screen | "How to play" removed from setup (still in the in-game menu). Visual settings behind a ⚙ gear (top right). New "Game settings" button. |
 | 17 | Game settings | Map size small/medium/large/huge (default medium); tree density 0–80% (15%); start money 0–30 per region (10); starting regions per tribe 0–max (3; max small 4, medium 6, large 8, huge 10; 0 = scattered); unclaimed land 0–75% or random (20%). Saved on the device. |
 | 8 | Defaults | 6 players total, 1 human + 5 AI, medium map. Adjustable in setup. *(proposed, not yet confirmed)* |
@@ -109,10 +109,11 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 ### 3.6 Turns and AI
 - **[Must]** Players take turns in seat order; a human player taps "End turn".
 - **[Must]** AI opponent: buy, merge, attack weak tiles next to its territories, chop trees, avoid bankruptcy.
-- **[Must]** 3 AI levels, chosen per tribe in setup (Human → AI Easy → AI Normal → AI Hard → Off):
+- **[Must]** 4 AI levels, chosen per tribe in setup (Human → AI Easy → AI Normal → AI Hard → AI Very hard → Off):
   - *Easy*: about half its units sit idle each turn, picks random targets, buys only peasants, builds nothing.
   - *Normal*: greedy best attack, buys up to knights, builds towers/castles/huts.
   - *Hard*: like Normal, but simulates each attack one move ahead and picks the one that hurts the victim's economy most (capitals, starving cut-off units, lost income).
+  - *Very hard*: searches every possible action (moves, merges, purchases with where they go, buildings) and scores the resulting board: own economy and army, damage to enemies, and tiles left too weak against what enemies could attack with next turn. Spends spare money instead of hoarding it. No cheating: same rules and information as a human.
 - **[Must]** AI turns animate quickly, with a fast-forward option.
 - **[Must]** Win when only one player owns land. A player with no land is out. With several humans, the game continues until one player remains.
 - **[Could]** AI offers surrender when hopeless.

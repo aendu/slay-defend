@@ -13,7 +13,7 @@ export interface Tile {
   money: number;
 }
 
-export type AiLevel = 'easy' | 'normal' | 'hard';
+export type AiLevel = 'easy' | 'normal' | 'hard' | 'veryhard';
 
 export interface Player {
   name: string;

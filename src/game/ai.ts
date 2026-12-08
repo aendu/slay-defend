@@ -1,5 +1,5 @@
 import {
-  allTerritories, apply, defence, handTargets, hutCost, hutSpots, income, isLegal, nb, targetsFrom, territoryOf, unitTargets, upkeep,
+  allTerritories, apply, defence, handTargets, handValue, hutCost, hutSpots, income, isLegal, nb, targetsFrom, territoryOf, unitTargets, upkeep,
 } from './rules';
 import { Action, AiLevel, CASTLE_COST, GameState, PEASANT_COST, TargetKind, TOWER_COST, WAGES } from './types';
 
@@ -25,6 +25,8 @@ const PROFILES: Record<AiLevel, Profile> = {
   easy: { attackChance: 0.55, randomTarget: true, maxBuy: 1, buildings: false, hutReserve: 0, minBalance: -2, lookahead: false },
   normal: { attackChance: 1, randomTarget: false, maxBuy: 3, buildings: true, hutReserve: PEASANT_COST, minBalance: -2, lookahead: false },
   hard: { attackChance: 1, randomTarget: false, maxBuy: 3, buildings: true, hutReserve: 0, minBalance: -2, lookahead: true },
+  // Very hard uses its own search (veryHardAction); this profile is only a fallback.
+  veryhard: { attackChance: 1, randomTarget: false, maxBuy: 3, buildings: true, hutReserve: 0, minBalance: -2, lookahead: true },
 };
 
 /** Deterministic 0..1 value per game, turn and tile, so a "coin flip" stays the same within a turn. */
@@ -108,6 +110,7 @@ function projected(s: GameState, tiles: number[], extraWage: number, gain: numbe
  */
 export function nextAction(s: GameState): Action {
   const p = s.current;
+  if (s.players[p].ai === 'veryhard') return veryHardAction(s);
   const prof = PROFILES[s.players[p].ai ?? 'normal'];
 
   // Place whatever is in hand first.
@@ -205,4 +208,182 @@ export function nextAction(s: GameState): Action {
   }
 
   return { t: 'endTurn' };
+}
+
+// ---------------------------------------------------------------- very hard
+
+/** What owned things are worth to the evaluation, beyond their income. */
+export const W = {
+  /** Value of a coin in the bank: below 1, so money that sits idle is worth less than what it buys. */
+  money: 0.7,
+  /** Money above this (after the horizon) is worth only `rich` per coin. */
+  reserve: 60,
+  rich: 0.15,
+  /** Value of a unit per strength point. */
+  unit: 9,
+  tower: 3,
+  castle: 6,
+  /** Turns of net income counted. */
+  horizon: 4,
+  tile: 2,
+  /** Weight of enemy losses: the sum over all enemies and the strongest enemy. */
+  enemySum: 0.25,
+  enemyMax: 0.3,
+  /** Share of what an exposed tile holds that counts as already lost. */
+  risk: 0.45,
+};
+
+/**
+ * Value of the money a territory will have after `W.horizon` turns. Debt is very bad;
+ * past a reserve, more money is worth little, so a rich AI spends on what wins the game.
+ */
+function bank(x: number): number {
+  if (x < 0) return 1.5 * x;
+  return W.money * Math.min(x, W.reserve) + W.rich * Math.max(0, x - W.reserve);
+}
+
+/**
+ * Whole-board score for player p: own economy and army, minus a share of the enemies',
+ * minus what enemies could take next turn from tiles that are too weakly defended.
+ */
+export function evaluate(s: GameState, p: number): number {
+  const terrs = allTerritories(s).filter((t) => t.owner >= 0);
+  const terrOf = new Int32Array(s.tiles.length).fill(-1);
+  terrs.forEach((t, k) => t.tiles.forEach((i) => (terrOf[i] = k)));
+
+  // Strongest attack each enemy territory can make next turn: its best unit, or what it can buy.
+  const threat = terrs.map((t) => {
+    if (t.owner === p) return 0;
+    let m = 0;
+    for (const i of t.tiles) m = Math.max(m, s.tiles[i].unit);
+    if (t.cap >= 0) m = Math.max(m, Math.min(4, Math.floor(s.tiles[t.cap].money / PEASANT_COST)));
+    return m;
+  });
+
+  const econ = s.players.map(() => 0);
+  let risk = 0;
+  for (const t of terrs) {
+    const up = upkeep(s, t.tiles);
+    let v: number;
+    if (t.cap < 0) {
+      v = t.tiles.length - W.horizon * up; // units here starve at the next turn start
+    } else {
+      const hand = s.hand?.cap === t.cap ? handValue(s.hand) : 0;
+      const money = s.tiles[t.cap].money + hand;
+      const net = income(s, t.tiles) - up;
+      v = bank(money + W.horizon * net) + W.tile * t.tiles.length;
+      if (money + net < 0) v -= W.horizon * up + 10; // bankrupt next turn
+      for (const i of t.tiles) {
+        const x = s.tiles[i];
+        v += W.unit * x.unit;
+        if (x.feature === 'tower') v += W.tower;
+        if (x.feature === 'castle') v += W.castle;
+      }
+    }
+    econ[t.owner] += v;
+
+    if (t.owner !== p) continue;
+    for (const i of t.tiles) {
+      let thr = 0;
+      for (const n of nb(s, i)) if (terrOf[n] >= 0) thr = Math.max(thr, threat[terrOf[n]]);
+      if (thr === 0 || defence(s, i) >= thr) continue;
+      const x = s.tiles[i];
+      let loss = W.horizon + W.tile + W.unit * x.unit;
+      if (x.feature === 'capital') loss += 3 + W.money * (x.money + (s.hand?.cap === i ? handValue(s.hand) : 0));
+      if (x.feature === 'hut') loss += 12;
+      if (x.feature === 'tower') loss += W.tower;
+      if (x.feature === 'castle') loss += W.castle;
+      risk += loss;
+    }
+  }
+  let sum = 0, max = 0;
+  econ.forEach((v, q) => {
+    if (q === p || s.players[q].out) return;
+    sum += v;
+    max = Math.max(max, v);
+  });
+  return econ[p] - W.enemySum * sum - W.enemyMax * max - W.risk * risk;
+}
+
+/** Tiles of territory `terr` that touch land of someone else (the front line). */
+function frontier(s: GameState, terr: Set<number>): Set<number> {
+  const out = new Set<number>();
+  for (const i of terr) if (nb(s, i).some((n) => s.tiles[n].land && !terr.has(n))) out.add(i);
+  return out;
+}
+
+/** Score of the best place for what is in hand, or -Infinity. Plain moves only to the front line. */
+function bestPlace(s: GameState, p: number): { to: number; v: number } {
+  let best = { to: -1, v: -Infinity };
+  if (!s.hand) return best;
+  const front = frontier(s, new Set(territoryOf(s, s.hand.cap)));
+  for (const [to, kind] of handTargets(s)) {
+    if ((kind === 'move' || (kind === 'build' && s.hand.kind !== 'hut')) && !front.has(to)) continue;
+    const v = evaluate(apply(s, { t: 'place', to }), p);
+    if (v > best.v) best = { to, v };
+  }
+  return best;
+}
+
+/** Best value reachable by upgrading the unit in hand 0..n more times and placing it. */
+function bestUnitPlan(s: GameState, p: number): { first: Action; v: number } {
+  let best = { first: { t: 'cancelHand' } as Action, v: -Infinity };
+  let cur = s;
+  for (let k = 0; cur.hand && cur.hand.strength <= 4; k++) {
+    const place = bestPlace(cur, p);
+    if (place.v > best.v) best = { first: k === 0 ? { t: 'place', to: place.to } : { t: 'buyUnit', cap: s.hand!.cap }, v: place.v };
+    const next = apply(cur, { t: 'buyUnit', cap: cur.hand.cap });
+    if (next === cur) break;
+    cur = next;
+  }
+  return best;
+}
+
+/**
+ * Very hard AI: a greedy search over every action this turn. Each candidate (a move,
+ * a purchase plus where it goes, a building plus where it goes) is played out on a copy
+ * of the board and scored with `evaluate`; the best one is taken until nothing improves.
+ */
+function veryHardAction(s: GameState): Action {
+  const p = s.current;
+  const margin = 0.5;
+
+  if (s.hand) {
+    // Compare with putting the hand back, so holding something is never a goal in itself.
+    const base = evaluate(apply(s, { t: 'cancelHand' }), p);
+    if (s.hand.kind === 'unit') {
+      const plan = bestUnitPlan(s, p);
+      return plan.v > base - 4 ? plan.first : { t: 'cancelHand' };
+    }
+    const place = bestPlace(s, p);
+    return place.to >= 0 && place.v > base - 4 ? { t: 'place', to: place.to } : { t: 'cancelHand' };
+  }
+
+  const base = evaluate(s, p);
+  let best: { a: Action; v: number } = { a: { t: 'endTurn' }, v: base + margin };
+  const consider = (a: Action, v: number) => {
+    if (v > best.v) best = { a, v };
+  };
+
+  for (const terr of allTerritories(s, p)) {
+    const tiles = new Set(terr.tiles);
+    const front = frontier(s, tiles);
+    // Units on the board.
+    for (const i of terr.tiles) {
+      for (const [to, kind] of targetsFrom(s, i)) {
+        if (kind === 'move' && !front.has(to)) continue;
+        consider({ t: 'move', from: i, to }, evaluate(apply(s, { t: 'move', from: i, to }), p));
+      }
+    }
+    if (terr.cap < 0) continue;
+    // Buy a unit (and maybe upgrade it) and place it.
+    const bought = apply(s, { t: 'buyUnit', cap: terr.cap });
+    if (bought !== s) consider({ t: 'buyUnit', cap: terr.cap }, bestUnitPlan(bought, p).v);
+    // Buildings.
+    for (const kind of ['hut', 'tower', 'castle'] as const) {
+      const built = apply(s, { t: 'build', cap: terr.cap, kind });
+      if (built !== s) consider({ t: 'build', cap: terr.cap, kind }, bestPlace(built, p).v);
+    }
+  }
+  return best.a;
 }

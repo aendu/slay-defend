@@ -241,10 +241,11 @@ button.buy .icon { width: 34px; height: 34px; }
 button.buy .cost { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* AI level on the setup seats */
-.seat button { width: 118px; }
+.seat button { width: 128px; white-space: nowrap; padding-left: 6px; padding-right: 6px; }
 .seat button.ai.easy { background: #dfe9d8; }
 .seat button.ai.normal { background: #e2ddd0; }
 .seat button.ai.hard { background: #f0d3cf; }
+.seat button.ai.veryhard { background: #e3b4ae; }
 
 /* ---------- setup gear + game settings sliders */
 .card { position: relative; }

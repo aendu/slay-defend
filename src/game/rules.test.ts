@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { nextAction } from './ai';
 import { newGame } from './mapgen';
 import { allTerritories, apply, defence, handTargets, hutCost, income, startTurn, targetsFrom } from './rules';
-import { GameState, Tile } from './types';
+import { AiLevel, GameState, Tile } from './types';
 
 /** Builds a w×h all-land board from a row-per-line string of owner digits ('.' = water). */
 function board(rows: string[]): GameState {
@@ -287,7 +287,7 @@ describe('AI self-play', () => {
 });
 
 describe('AI levels', () => {
-  function play(levels: ('easy' | 'normal' | 'hard')[], seed: number, size: 'small' | 'medium' = 'small') {
+  function play(levels: AiLevel[], seed: number, size: 'small' | 'medium' = 'small') {
     let s = newGame(levels.map((ai) => ({ human: false, ai })), { size }, seed);
     let guard = 0;
     while (s.winner === null && s.turn < 150 && guard++ < 80000) {
@@ -298,7 +298,7 @@ describe('AI levels', () => {
   }
 
   it('each level plays a full game without getting stuck', () => {
-    for (const lvl of ['easy', 'normal', 'hard'] as const) {
+    for (const lvl of ['easy', 'normal', 'hard', 'veryhard'] as const) {
       const s = play([lvl, lvl, lvl, lvl], 7);
       expect(s.turn).toBeGreaterThan(1);
     }
@@ -314,6 +314,17 @@ describe('AI levels', () => {
     console.log('wins by level', wins);
     expect(wins.hard).toBeGreaterThan(wins.easy);
     expect(wins.normal).toBeGreaterThan(wins.easy);
+  }, 300000);
+
+  it('very hard beats hard', () => {
+    const wins = { hard: 0, veryhard: 0 };
+    const seats = ['hard', 'veryhard', 'hard', 'veryhard'] as const;
+    for (let seed = 101; seed <= 106; seed++) {
+      const s = play([...seats], seed);
+      if (s.winner !== null) wins[seats[s.winner]]++;
+    }
+    console.log('very hard vs hard', wins);
+    expect(wins.veryhard).toBeGreaterThan(wins.hard);
   }, 300000);
 });
 
