@@ -1,0 +1,319 @@
+import { describe, expect, it } from 'vitest';
+import { nextAction } from './ai';
+import { newGame } from './mapgen';
+import { allTerritories, apply, defence, handTargets, hutCost, income, startTurn, targetsFrom } from './rules';
+import { GameState, Tile } from './types';
+
+/** Builds a w×h all-land board from a row-per-line string of owner digits ('.' = water). */
+function board(rows: string[]): GameState {
+  const h = rows.length, w = rows[0].length;
+  const tiles: Tile[] = [];
+  for (const row of rows) {
+    for (const ch of row) {
+      tiles.push({ land: ch !== '.', owner: ch === '.' ? -1 : +ch, unit: 0, acted: false, feature: null, money: 0 });
+    }
+  }
+  return {
+    w, h, tiles, current: 0, turn: 1, hand: null, winner: null, seed: 1,
+    players: [0, 1, 2].map((p) => ({ name: `P${p}`, color: '#000', human: true, out: false })),
+  };
+}
+const idx = (s: GameState, c: number, r: number) => r * s.w + c;
+
+describe('defence', () => {
+  it('is the max of own and same-owner neighbours', () => {
+    const s = board(['0011', '0011', '0011']);
+    s.tiles[idx(s, 3, 0)].unit = 2;
+    // (2,1) on odd row neighbours (3,0)
+    expect(defence(s, idx(s, 2, 1))).toBe(2);
+    s.tiles[idx(s, 2, 2)].feature = 'tower';
+    expect(defence(s, idx(s, 2, 1))).toBe(2);
+    expect(defence(s, idx(s, 2, 0))).toBe(2);
+  });
+});
+
+describe('attack and capitals', () => {
+  it('captures a weaker tile and merges territories, pooling money into the larger capital', () => {
+    // Player 0 owns a big territory left and a small one right, split by a player-1 column.
+    const s = board(['00100', '00100', '00100']);
+    s.tiles[idx(s, 0, 0)].feature = 'capital';
+    s.tiles[idx(s, 0, 0)].money = 20;
+    s.tiles[idx(s, 4, 0)].feature = 'capital';
+    s.tiles[idx(s, 4, 0)].money = 7;
+    s.tiles[idx(s, 2, 0)].feature = 'capital';
+    s.tiles[idx(s, 1, 1)].unit = 2;
+    const target = idx(s, 2, 1);
+    expect(targetsFrom(s, idx(s, 1, 1)).get(target)).toBe('attack');
+    const after = apply(s, { t: 'move', from: idx(s, 1, 1), to: target });
+    const terrs = allTerritories(after, 0);
+    const big = terrs.find((t) => t.tiles.length > 5)!;
+    expect(big.cap).toBe(idx(s, 0, 0));
+    expect(after.tiles[big.cap].money).toBe(27);
+    expect(after.tiles[idx(s, 4, 0)].feature).toBe(null);
+  });
+
+  it('cannot take a tile defended by equal strength', () => {
+    const s = board(['0011', '0011']);
+    s.tiles[idx(s, 1, 0)].unit = 1;
+    s.tiles[idx(s, 2, 0)].unit = 1;
+    expect(targetsFrom(s, idx(s, 1, 0)).has(idx(s, 2, 0))).toBe(false);
+  });
+});
+
+describe('economy', () => {
+  it('pays income minus wages and kills units on bankruptcy', () => {
+    const s = board(['000', '111']);
+    s.tiles[0].feature = 'capital';
+    s.tiles[0].money = 0;
+    s.tiles[1].unit = 2; // wage 6 > income 3
+    startTurn(s);
+    expect(s.tiles[1].unit).toBe(0);
+    expect(s.tiles[1].feature).toBe('grave');
+    expect(s.tiles[0].money).toBe(0);
+  });
+
+  it('grows pines next to two pines', () => {
+    const s = board(['.....', '.000.', '.000.', '.000.', '.....']);
+    s.tiles[idx(s, 1, 1)].feature = 'pine';
+    s.tiles[idx(s, 2, 1)].feature = 'pine';
+    startTurn(s);
+    expect(s.tiles[idx(s, 2, 2)].feature).toBe("pine"); // (2,2) touches (1,1) and (2,1)
+  });
+});
+
+describe('movement', () => {
+  it('a unit moves once per turn', () => {
+    let s = board(['0000000', '1111111']);
+    s.tiles[0].feature = 'capital';
+    s.tiles[1].unit = 1;
+    s = apply(s, { t: 'move', from: 1, to: 2 });
+    expect(s.tiles[2].unit).toBe(1);
+    expect(targetsFrom(s, 2).size).toBe(0);
+  });
+
+  it('reaches at most 4 tiles, attacks count as the last step', () => {
+    const s = board(['00000000', '........', '11111111']);
+    s.tiles[0].feature = 'capital';
+    s.tiles[7].feature = null;
+    const t = targetsFrom({ ...s, tiles: s.tiles.map((x, i) => (i === 1 ? { ...x, unit: 1 } : x)) }, 1);
+    expect(t.has(5)).toBe(true); // 4 steps
+    expect(t.has(6)).toBe(false); // 5 steps
+  });
+
+  it('attack range: enemy 4 steps away yes, 5 no', () => {
+    const s = board(['00000011', '........']);
+    s.tiles[0].feature = 'capital';
+    s.tiles[2].unit = 1; // (2,0): enemy at (6,0) is 4 steps
+    expect(targetsFrom(s, 2).get(6)).toBe('attack');
+    const s2 = board(['00000011', '........']);
+    s2.tiles[0].feature = 'capital';
+    s2.tiles[1].unit = 1; // 5 steps
+    expect(targetsFrom(s2, 1).has(6)).toBe(false);
+  });
+
+  it('merging two unmoved units keeps the move; merging into a moved unit does not', () => {
+    let s = board(['0000000', '1111111']);
+    s.tiles[0].feature = 'capital';
+    s.tiles[1].unit = 1;
+    s.tiles[2].unit = 1;
+    s = apply(s, { t: 'move', from: 1, to: 2 });
+    expect(s.tiles[2].unit).toBe(2);
+    expect(s.tiles[2].acted).toBe(false);
+    expect(targetsFrom(s, 2).size).toBeGreaterThan(0);
+
+    let m = board(['0000000', '1111111']);
+    m.tiles[0].feature = 'capital';
+    m.tiles[1].unit = 1;
+    m.tiles[3].unit = 1;
+    m = apply(m, { t: 'move', from: 3, to: 4 }); // this one has now moved
+    m = apply(m, { t: 'move', from: 1, to: 4 }); // merge into it
+    expect(m.tiles[4].unit).toBe(2);
+    expect(m.tiles[4].acted).toBe(true);
+  });
+
+  it('units placed from hand can still move', () => {
+    let s = board(['000', '111']);
+    s.tiles[0].feature = 'capital';
+    s.tiles[0].money = 10;
+    s = apply(s, { t: 'buyUnit', cap: 0 });
+    s = apply(s, { t: 'place', to: 1 });
+    expect(s.tiles[1].acted).toBe(false);
+    expect(targetsFrom(s, 1).size).toBeGreaterThan(0);
+  });
+});
+
+describe('trees', () => {
+  it('chopping a tree pays the territory 3 coins', () => {
+    let s = board(['000', '111']);
+    s.tiles[0].feature = 'capital';
+    s.tiles[0].money = 0;
+    s.tiles[1].unit = 1;
+    s.tiles[2].feature = 'pine';
+    s = apply(s, { t: 'move', from: 1, to: 2 });
+    expect(s.tiles[2].feature).toBe(null);
+    expect(s.tiles[0].money).toBe(3);
+  });
+});
+
+describe('huts', () => {
+  it('swapping a held tower for a hut settles the price; hut cost grows with huts already there', () => {
+    let s = board(['0000', '1111']);
+    s.tiles[0].feature = 'capital';
+    s.tiles[0].money = 40;
+    s = apply(s, { t: 'build', cap: 0, kind: 'tower' });
+    expect(s.tiles[0].money).toBe(25);
+    s = apply(s, { t: 'build', cap: 0, kind: 'hut' }); // swap: tower refunded, hut 12 charged
+    expect(s.hand?.kind).toBe('hut');
+    expect(s.tiles[0].money).toBe(28);
+    s = apply(s, { t: 'place', to: 1 });
+    expect(s.tiles[1].feature).toBe('hut');
+    expect(hutCost(s, 0)).toBe(14);
+    s = apply(s, { t: 'build', cap: 0, kind: 'hut' });
+    expect(s.tiles[0].money).toBe(14);
+    // Only tiles touching the capital (0) or the hut (1) are allowed: 2 yes, 3 no.
+    expect(handTargets(s).has(2)).toBe(true);
+    expect(handTargets(s).has(3)).toBe(false);
+    s = apply(s, { t: 'cancelHand' });
+    expect(s.tiles[0].money).toBe(28);
+  });
+
+  it('adds 4 income and gives no defence', () => {
+    const s = board(['0000', '1111']);
+    s.tiles[0].feature = 'capital';
+    s.tiles[1].feature = 'hut';
+    expect(income(s, [0, 1, 2, 3])).toBe(4 + 4);
+    // Hut on (2,0): neither it nor its neighbours defend anything.
+    s.tiles[1].feature = null;
+    s.tiles[2].feature = 'hut';
+    expect(defence(s, 2)).toBe(0);
+    expect(defence(s, 3)).toBe(0);
+  });
+});
+
+describe('towers and castles', () => {
+  it('tower defends at 2, castle at 3 and costs 32', () => {
+    let s = board(['0000', '1111']);
+    s.tiles[0].feature = 'capital';
+    s.tiles[0].money = 31;
+    expect(apply(s, { t: 'build', cap: 0, kind: 'castle' })).toBe(s); // too poor
+    s.tiles[0].money = 32;
+    s = apply(s, { t: 'build', cap: 0, kind: 'castle' });
+    expect(s.tiles[0].money).toBe(0);
+    s = apply(s, { t: 'place', to: 2 });
+    expect(s.tiles[2].feature).toBe('castle');
+    expect(defence(s, 3)).toBe(3);
+    s.tiles[2].feature = 'tower';
+    expect(defence(s, 3)).toBe(2);
+  });
+});
+
+describe('buying', () => {
+  it('buys, upgrades and places a unit', () => {
+    let s = board(['000', '111']);
+    s.tiles[0].feature = 'capital';
+    s.tiles[0].money = 25;
+    s = apply(s, { t: 'buyUnit', cap: 0 });
+    s = apply(s, { t: 'buyUnit', cap: 0 });
+    expect(s.hand?.strength).toBe(2);
+    expect(s.tiles[0].money).toBe(5);
+    s = apply(s, { t: 'place', to: 1 });
+    expect(s.tiles[1].unit).toBe(2);
+    expect(s.hand).toBe(null);
+  });
+});
+
+describe('map generation options', () => {
+  const seats = Array.from({ length: 4 }, () => ({ human: false }));
+  const landOf = (s: GameState) => s.tiles.filter((t) => t.land);
+
+  it('leaves the requested share of land unclaimed', () => {
+    const s = newGame(seats, { neutral: 0.5, regions: 0 }, 3);
+    const land = landOf(s);
+    const free = land.filter((t) => t.owner < 0).length / land.length;
+    expect(free).toBeGreaterThan(0.45);
+    expect(free).toBeLessThan(0.55);
+    // Unclaimed land never gets a capital.
+    expect(land.some((t) => t.owner < 0 && t.feature === 'capital')).toBe(false);
+  });
+
+  it('gives each tribe the requested number of compact regions with start money', () => {
+    const s = newGame(seats, { size: 'medium', regions: 3, neutral: 0.2, startMoney: 17, trees: 0 }, 5);
+    for (let p = 0; p < 4; p++) {
+      const terrs = allTerritories(s, p);
+      expect(terrs.length).toBe(3);
+      if (p > 0) for (const t of terrs) expect(s.tiles[t.cap].money).toBe(17); // player 0 already got income
+    }
+  });
+
+  it('random options are rolled into valid values', () => {
+    for (let seed = 1; seed <= 10; seed++) {
+      const s = newGame(seats, { trees: 'random', startMoney: 'random', regions: 'random', neutral: 'random' }, seed);
+      const land = landOf(s);
+      const free = land.filter((t) => t.owner < 0).length / land.length;
+      expect(free).toBeLessThanOrEqual(0.76);
+      for (const t of land) if (t.feature === 'capital') expect(t.money).toBeGreaterThanOrEqual(0);
+      for (let p = 0; p < 4; p++) expect(allTerritories(s, p).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('tree density 0 and 80%', () => {
+    const none = newGame(seats, { trees: 0 }, 2);
+    expect(landOf(none).some((t) => t.feature === 'pine' || t.feature === 'palm')).toBe(false);
+    const lots = newGame(seats, { trees: 0.8, regions: 0, neutral: 0 }, 2);
+    const treeShare = landOf(lots).filter((t) => t.feature === 'pine' || t.feature === 'palm').length / landOf(lots).length;
+    expect(treeShare).toBeGreaterThan(0.6);
+  });
+});
+
+describe('AI self-play', () => {
+  it('finishes or progresses games without errors', () => {
+    for (let seed = 1; seed <= 6; seed++) {
+      let s = newGame(Array.from({ length: 6 }, () => ({ human: false })), { size: 'small' }, seed);
+      let guard = 0;
+      while (s.winner === null && s.turn < 120 && guard++ < 60000) {
+        const a = nextAction(s);
+        const next = apply(s, a);
+        s = next === s ? apply(s, { t: 'endTurn' }) : next;
+      }
+      expect(guard).toBeLessThan(60000);
+      // Capitals always valid: exactly one per territory of 2+ tiles.
+      for (const t of allTerritories(s)) {
+        const caps = t.tiles.filter((i) => s.tiles[i].feature === 'capital').length;
+        expect(caps).toBe(t.tiles.length >= 2 ? 1 : 0);
+      }
+      console.log(`seed ${seed}: winner=${s.winner} turn=${s.turn}`);
+    }
+  });
+});
+
+describe('AI levels', () => {
+  function play(levels: ('easy' | 'normal' | 'hard')[], seed: number, size: 'small' | 'medium' = 'small') {
+    let s = newGame(levels.map((ai) => ({ human: false, ai })), { size }, seed);
+    let guard = 0;
+    while (s.winner === null && s.turn < 150 && guard++ < 80000) {
+      const next = apply(s, nextAction(s));
+      s = next === s ? apply(s, { t: 'endTurn' }) : next;
+    }
+    return s;
+  }
+
+  it('each level plays a full game without getting stuck', () => {
+    for (const lvl of ['easy', 'normal', 'hard'] as const) {
+      const s = play([lvl, lvl, lvl, lvl], 7);
+      expect(s.turn).toBeGreaterThan(1);
+    }
+  }, 120000);
+
+  it('stronger levels win more often', () => {
+    const wins = { easy: 0, normal: 0, hard: 0 };
+    const seats = ['easy', 'normal', 'hard', 'easy', 'normal', 'hard'] as const;
+    for (let seed = 1; seed <= 12; seed++) {
+      const s = play([...seats], seed);
+      if (s.winner !== null) wins[seats[s.winner]]++;
+    }
+    console.log('wins by level', wins);
+    expect(wins.hard).toBeGreaterThan(wins.easy);
+    expect(wins.normal).toBeGreaterThan(wins.easy);
+  }, 300000);
+});
+

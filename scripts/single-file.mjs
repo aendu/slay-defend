@@ -1,0 +1,23 @@
+// Turns the Vite build in dist/ into one self-contained HTML file: dist/slay-defend.html (also copied to docs/index.html for GitHub Pages).
+// The JS and CSS are inlined, so the file runs offline when opened on a phone.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const dist = 'dist';
+let html = readFileSync(join(dist, 'index.html'), 'utf8');
+
+html = html.replace(/<script type="module" crossorigin src="\.\/([^"]+)"><\/script>/, (_, src) => {
+  const js = readFileSync(join(dist, src), 'utf8').replace(/<\/script/gi, '<\\/script');
+  return `<script type="module">\n${js}\n</script>`;
+});
+html = html.replace(/<link rel="stylesheet" crossorigin href="\.\/([^"]+)">/, (_, href) => {
+  const css = readFileSync(join(dist, href), 'utf8');
+  return `<style>\n${css}\n</style>`;
+});
+
+if (/src="\.\/assets|href="\.\/assets/.test(html)) throw new Error('Some assets were not inlined');
+writeFileSync(join(dist, 'slay-defend.html'), html);
+// docs/index.html is what GitHub Pages serves.
+mkdirSync('docs', { recursive: true });
+writeFileSync(join('docs', 'index.html'), html);
+console.log(`dist/slay-defend.html and docs/index.html (${(html.length / 1024).toFixed(1)} kB)`);

@@ -1,0 +1,167 @@
+import { boardSize, corner, EDGE_CORNERS, hexCenter, neighborsDir } from '../game/hex';
+import { GameState, TargetKind } from '../game/types';
+
+export const S = 20; // hex radius in board units
+/** Fill of land nobody owns yet. */
+const UNCLAIMED = '#d6d0bd';
+
+export interface View {
+  selectedUnit: number | null;
+  territory: Set<number>;
+  targets: Map<number, TargetKind>;
+  patterns: boolean;
+}
+
+const f = (n: number) => n.toFixed(1);
+
+const HEX_PATH = (() => {
+  const pts = [0, 1, 2, 3, 4, 5].map((k) => corner(k, S - 0.4));
+  return 'M' + pts.map(([x, y]) => `${f(x)},${f(y)}`).join('L') + 'Z';
+})();
+
+/** Per-player pattern overlay so colour is never the only cue. */
+function patternDefs(colors: string[], on: boolean): string {
+  const marks = [
+    '',
+    '<circle cx="4" cy="4" r="1.1" fill="#000" opacity=".18"/>',
+    '<path d="M0,8 L8,0" stroke="#000" stroke-width="1.1" opacity=".16"/>',
+    '<path d="M0,4 H8" stroke="#000" stroke-width="1.1" opacity=".16"/>',
+    '<path d="M0,0 L8,8 M8,0 L0,8" stroke="#000" stroke-width=".8" opacity=".15"/>',
+    '<path d="M4,1.5 L6.5,6 H1.5Z" fill="#000" opacity=".14"/>',
+  ];
+  return colors.map((c, p) =>
+    `<pattern id="pl${p}" width="8" height="8" patternUnits="userSpaceOnUse">` +
+    `<rect width="8" height="8" fill="${c}"/>${on ? marks[p] ?? '' : ''}</pattern>`).join('');
+}
+
+/** Unit: dark disc with 1–4 pips for its strength. */
+function unitGlyph(strength: number): string {
+  const pip: Record<number, [number, number][]> = {
+    1: [[0, 0]],
+    2: [[-4, 0], [4, 0]],
+    3: [[0, -4], [-4, 3], [4, 3]],
+    4: [[-4, -4], [4, -4], [-4, 4], [4, 4]],
+  };
+  const rim = ['', '#fff', '#fff', '#f2c94c', '#f2c94c'][strength];
+  return `<circle r="10" fill="#1b2631" stroke="${rim}" stroke-width="2"/>` +
+    pip[strength].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.3" fill="#fff"/>`).join('');
+}
+
+const CAPITAL =
+  // walls
+  '<path d="M-8,10 V-1 H8 V10 Z" fill="#fff8e6" stroke="#1b2631" stroke-width="1.8" stroke-linejoin="round"/>' +
+  // brick roof with overhang
+  '<path d="M-11,0 L0,-11 L11,0 Z" fill="#9c3b2a" stroke="#1b2631" stroke-width="1.8" stroke-linejoin="round"/>' +
+  // door
+  '<rect x="-2.6" y="3" width="5.2" height="7" fill="#1b2631"/>';
+const TOWER =
+  '<path d="M-10,10 V-7 H-6 V-3 H-2 V-7 H2 V-3 H6 V-7 H10 V10 Z" fill="#a9a397" stroke="#1b2631" stroke-width="1.8" stroke-linejoin="round"/>' +
+  '<path d="M-10,1 H10" stroke="#1b2631" stroke-width="0.9" opacity=".5"/>' +
+  '<path d="M-3,10 V5 A3,3 0 0 1 3,5 V10" fill="#1b2631"/>';
+const CASTLE =
+  // two corner towers, a lower wall with a gate, and a red flag on the keep
+  '<path d="M-12,10 V-8 H-10 V-6 H-8 V-8 H-6 V-1 H-3 V-3 H-1 V-1 H1 V-3 H3 V-1 H6 V-8 H8 V-6 H10 V-8 H12 V10 Z" fill="#8f8a80" stroke="#1b2631" stroke-width="1.8" stroke-linejoin="round"/>' +
+  '<path d="M0,-3 V-12.5" stroke="#1b2631" stroke-width="1.4"/>' +
+  '<path d="M0,-12.5 L6.5,-10.5 L0,-8.5 Z" fill="#c0392b" stroke="#1b2631" stroke-width="0.8" stroke-linejoin="round"/>' +
+  '<path d="M-3.2,10 V5 A3.2,3.2 0 0 1 3.2,5 V10" fill="#1b2631"/>';
+const HUT =
+  // round straw hut: dome, thatch lines, dark doorway
+  '<path d="M-10,10 C-10,-3 -6,-10 0,-10 C6,-10 10,-3 10,10 Z" fill="#e0b85a" stroke="#1b2631" stroke-width="1.8" stroke-linejoin="round"/>' +
+  '<path d="M-8.5,1 Q0,-2 8.5,1 M-9.6,5.5 Q0,3 9.6,5.5 M-5.5,-6 Q0,-8 5.5,-6" stroke="#8a6420" stroke-width="1" fill="none"/>' +
+  '<path d="M-3,10 V6 A3,3 0 0 1 3,6 V10 Z" fill="#1b2631"/>';
+const PINE = '<path d="M0,-11 L8,4 H-8 Z" fill="#3a8656" stroke="#123722" stroke-width="1.3"/>' +
+  '<path d="M0,-4 L10,10 H-10 Z" fill="#459462" stroke="#123722" stroke-width="1.3"/>';
+const PALM_LEAVES = 'M0,-4 Q-6,-10 -12,-4 M0,-4 Q6,-10 12,-4 M0,-4 Q-4,-12 -2,-13 M0,-4 Q4,-12 3,-13 M0,-4 Q-8,-3 -10,3 M0,-4 Q8,-3 10,3';
+const PALM = '<path d="M0,10 Q2,1 0,-4" stroke="#3a2412" stroke-width="4.4" fill="none" stroke-linecap="round"/>' +
+  '<path d="M0,10 Q2,1 0,-4" stroke="#8a5a30" stroke-width="2.6" fill="none" stroke-linecap="round"/>' +
+  `<path d="${PALM_LEAVES}" stroke="#0e2f1c" stroke-width="4" fill="none" stroke-linecap="round"/>` +
+  `<path d="${PALM_LEAVES}" stroke="#23864d" stroke-width="2.8" fill="none" stroke-linecap="round"/>`;
+const GRAVE = '<path d="M-5,8 V-3 A5,5 0 0 1 5,-3 V8 Z" fill="#9aa1a8" stroke="#3b4148" stroke-width="1.4"/>' +
+  '<path d="M0,-3 V5 M-2.5,0 H2.5" stroke="#3b4148" stroke-width="1.4"/>';
+
+/** Stand-alone SVG icon of a unit or building, for buttons. */
+export function iconSvg(kind: 'unit' | 'tower' | 'castle' | 'hut', strength = 1): string {
+  const body = kind === 'unit' ? unitGlyph(strength) : kind === 'tower' ? TOWER : kind === 'castle' ? CASTLE : HUT;
+  return `<svg class="icon" viewBox="-13 -13 26 26" aria-hidden="true">${body}</svg>`;
+}
+
+export function renderBoard(s: GameState, v: View): string {
+  const [bw, bh] = boardSize(s.w, s.h, S);
+  const parts: string[] = [];
+  parts.push(`<defs>${patternDefs(s.players.map((p) => p.color), v.patterns)}</defs>`);
+  parts.push(`<rect x="-2000" y="-2000" width="${bw + 4000}" height="${bh + 4000}" fill="var(--sea)"/>`);
+
+  // Land.
+  s.tiles.forEach((t, i) => {
+    if (!t.land) return;
+    const [x, y] = hexCenter(i, s.w, S);
+    parts.push(`<path data-i="${i}" transform="translate(${f(x)},${f(y)})" d="${HEX_PATH}" fill="${t.owner < 0 ? UNCLAIMED : `url(#pl${t.owner})`}"/>`);
+  });
+
+  // Highlight selected territory.
+  for (const i of v.territory) {
+    const [x, y] = hexCenter(i, s.w, S);
+    parts.push(`<path class="hl" transform="translate(${f(x)},${f(y)})" d="${HEX_PATH}" fill="#fff" opacity=".28"/>`);
+  }
+
+  // Borders between owners and along the coast.
+  const coast: string[] = [];
+  const owners: string[] = [];
+  s.tiles.forEach((t, i) => {
+    if (!t.land) return;
+    const [x, y] = hexCenter(i, s.w, S);
+    neighborsDir(i, s.w, s.h).forEach((n, d) => {
+      const water = n < 0 || !s.tiles[n].land;
+      if (!water && (s.tiles[n].owner === t.owner || n < i)) return;
+      const [a, b] = EDGE_CORNERS[d];
+      const [ax, ay] = corner(a, S), [bx, by] = corner(b, S);
+      (water ? coast : owners).push(`M${f(x + ax)},${f(y + ay)}L${f(x + bx)},${f(y + by)}`);
+    });
+  });
+  parts.push(`<path class="border" d="${coast.join('')}" stroke="#0d2a3d" stroke-width="2.4" fill="none" stroke-linecap="round"/>`);
+  parts.push(`<path class="border" d="${owners.join('')}" stroke="#1b2631" stroke-width="1.6" fill="none" stroke-linecap="round"/>`);
+
+  // Contents.
+  s.tiles.forEach((t, i) => {
+    if (!t.land) return;
+    const [x, y] = hexCenter(i, s.w, S);
+    let g = '';
+    if (t.unit) {
+      const mine = t.owner === s.current;
+      const cls = mine ? (t.acted ? 'done' : 'ready') : '';
+      g = `<g class="${cls}">${unitGlyph(t.unit)}</g>`;
+    } else if (t.feature === 'capital') {
+      g = CAPITAL;
+      if (t.owner === s.current) {
+        const rich = t.money >= 10;
+        g += `<g transform="translate(10,-10)"><rect x="-9" y="-6" width="18" height="12" rx="6" fill="${rich ? '#f2c94c' : '#fff'}" stroke="#1b2631" stroke-width="1.2"/>` +
+          `<text y="3.6" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1b2631">${t.money}</text></g>`;
+      }
+    } else if (t.feature === 'tower') g = TOWER;
+    else if (t.feature === 'castle') g = CASTLE;
+    else if (t.feature === 'hut') g = HUT;
+    else if (t.feature === 'pine') g = PINE;
+    else if (t.feature === 'palm') g = PALM;
+    else if (t.feature === 'grave') g = GRAVE;
+    if (g) parts.push(`<g class="glyph" transform="translate(${f(x)},${f(y)})">${g}</g>`);
+  });
+
+  // Targets and selection.
+  for (const [i, kind] of v.targets) {
+    const [x, y] = hexCenter(i, s.w, S);
+    if (kind === 'attack') {
+      // A small red dot; on a tile with something on it, drop it below so the unit/building stays visible.
+      const t = s.tiles[i];
+      const dy = t.unit || t.feature ? 12 : 0;
+      parts.push(`<circle class="hl target" cx="${f(x)}" cy="${f(y + dy)}" r="4.5" fill="#e53935" stroke="#fff" stroke-width="1.4"/>`);
+    } else {
+      parts.push(`<circle class="hl target" cx="${f(x)}" cy="${f(y)}" r="${kind === 'move' || kind === 'build' ? 4.5 : 13}" ` +
+        (kind === 'move' || kind === 'build' ? 'fill="#fff" stroke="#1b2631" stroke-width="1.2"' : 'fill="none" stroke="#fff" stroke-width="2.5"') + '/>');
+    }
+  }
+  if (v.selectedUnit !== null) {
+    const [x, y] = hexCenter(v.selectedUnit, s.w, S);
+    parts.push(`<path class="hl" transform="translate(${f(x)},${f(y)})" d="${HEX_PATH}" fill="none" stroke="#ffe066" stroke-width="3"/>`);
+  }
+  return parts.join('');
+}

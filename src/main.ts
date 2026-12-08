@@ -1,0 +1,831 @@
+import { nextAction } from './game/ai';
+import { boardSize, hexCenter } from './game/hex';
+import { DEFAULT_OPTIONS, GameOptions, MapSize, MAX_REGIONS, newGame, OrRandom } from './game/mapgen';
+import {
+  allTerritories, apply, buildCost, defence, handTargets, idleUnits, income, isLegal, targetsFrom, territoryOf, upkeep,
+} from './game/rules';
+import {
+  Action, AiLevel, Building, CASTLE_COST, CASTLE_DEFENCE, GameState, HUT_BASE_COST, HUT_COST_STEP, HUT_INCOME, MOVE_RANGE, PEASANT_COST, TargetKind, TOWER_COST, TOWER_DEFENCE, TREE_BONUS,
+  UNIT_NAMES, WAGES,
+} from './game/types';
+import { iconSvg, renderBoard, S } from './ui/render';
+import { defaultTribes, loadSettings, saveSettings, Settings } from './ui/settings';
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const svg = $('board') as unknown as SVGSVGElement;
+const wrap = $('board-wrap');
+const panel = $('panel');
+const overlay = $('overlay');
+const toastEl = $('toast');
+
+const SAVE_KEY = 'psd-save-v1';
+
+// ------------------------------------------------------------------ app state
+
+let game: GameState | null = null;
+let settings: Settings = loadSettings();
+let history: GameState[] = [];
+let selectedUnit: number | null = null;
+let anchor: number | null = null; // a tile of the selected territory
+let aiTimer: number | undefined;
+let fastForward = false;
+
+/** AI speed steps: pause between AI actions and before an AI turn starts (ms). */
+const AI_SPEEDS = [
+  { name: 'Slow', step: 450, start: 700 },
+  { name: 'Normal', step: 160, start: 350 },
+  { name: 'Fast', step: 60, start: 150 },
+  { name: 'Lightspeed', step: 0, start: 0 }, // no animation, the turn just happens
+];
+const cam = { scale: 1, tx: 0, ty: 0 };
+
+// ------------------------------------------------------------------ helpers
+
+function toast(msg: string, ms = 1800) {
+  toastEl.textContent = msg;
+  toastEl.hidden = false;
+  clearTimeout((toast as any).t);
+  (toast as any).t = setTimeout(() => (toastEl.hidden = true), ms);
+}
+
+/** Escapes user-entered text (tribe names) for innerHTML. */
+const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+const buzz = (ms = 15) => navigator.vibrate?.(ms);
+const humans = () => game!.players.filter((p) => p.human && !p.out).length;
+const isHumanTurn = () => !!game && game.winner === null && game.players[game.current].human;
+
+function save() {
+  if (game) localStorage.setItem(SAVE_KEY, JSON.stringify(game));
+}
+
+function loadSave(): GameState | null {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    const s = raw ? (JSON.parse(raw) as GameState) : null;
+    if (s && (s.v ?? 1) < 2) {
+      // Version 1 called the 2-defence building a castle; it is now the tower.
+      for (const t of s.tiles) if (t.feature === 'castle') t.feature = 'tower';
+      if (s.hand?.kind === 'castle') s.hand.kind = 'tower';
+      s.v = 2;
+    }
+    return s && s.winner === null ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+function currentTargets(): Map<number, TargetKind> {
+  if (!game || !isHumanTurn()) return new Map();
+  if (game.hand) return handTargets(game);
+  if (selectedUnit !== null) return targetsFrom(game, selectedUnit);
+  return new Map();
+}
+
+function selectedTerritory(): number[] {
+  if (!game) return [];
+  if (game.hand) return territoryOf(game, game.hand.cap);
+  if (anchor === null || game.tiles[anchor].owner !== game.current) return [];
+  return territoryOf(game, anchor);
+}
+
+// ------------------------------------------------------------------ rendering
+
+function render() {
+  if (!game) return;
+  const g = game;
+  const pl = g.players[g.current];
+  const st = territoryStats();
+  $('player-chip').innerHTML =
+    `<button class="swatch" style="background:${pl.color}" aria-label="Clan overview"></button>` +
+    (st ? `<span class="h-money">${st.money}</span>` +
+      `<span class="h-net ${st.net < 0 ? 'neg' : 'pos'}">${st.net < 0 ? '−' : '+'}${Math.abs(st.net)}</span>` +
+      `<span class="h-flow">+${st.income} −${st.wages}</span>` : '');
+  $('turn-label').textContent = `Turn ${g.turn}`;
+
+  svg.innerHTML = `<g id="cam" transform="translate(${cam.tx},${cam.ty}) scale(${cam.scale})">` +
+    renderBoard(g, {
+      selectedUnit: g.hand ? null : selectedUnit,
+      territory: new Set(isHumanTurn() ? selectedTerritory() : []),
+      targets: currentTargets(),
+      patterns: settings.patterns,
+    }) + '</g>';
+
+  renderPanel();
+  const human = isHumanTurn();
+  ($('undo-btn') as HTMLButtonElement).disabled = !human || history.length === 0;
+  ($('end-btn') as HTMLButtonElement).disabled = !human;
+  $('end-btn').classList.toggle('has-moves', human && hasMovesLeft(g));
+  renderAiBanner();
+}
+
+function applyCam() {
+  svg.querySelector('#cam')?.setAttribute('transform', `translate(${cam.tx},${cam.ty}) scale(${cam.scale})`);
+}
+
+/** Money, net change, income and wages of the selected territory (human turn only). */
+function territoryStats(): { money: number; net: number; income: number; wages: number } | null {
+  const g = game!;
+  if (!isHumanTurn()) return null;
+  const terr = selectedTerritory();
+  const cap = terr.find((i) => g.tiles[i].feature === 'capital');
+  if (cap === undefined) return null;
+  const inc = income(g, terr);
+  const wages = upkeep(g, terr) + (g.hand?.kind === 'unit' ? WAGES[g.hand.strength] : 0);
+  return { money: g.tiles[cap].money, net: inc - wages, income: inc, wages };
+}
+
+function renderPanel() {
+  const g = game!;
+  const terr = isHumanTurn() ? selectedTerritory() : [];
+  const cap = terr.find((i) => g.tiles[i].feature === 'capital');
+  const h = g.hand;
+  // Each button shows what a tap on the map places: the held unit or building (a peasant when nothing is held).
+  const heldStrength = h?.kind === 'unit' ? h.strength : 1;
+  const unitCost = heldStrength * PEASANT_COST;
+  const build = cap === undefined
+    ? { kind: 'hut' as const, cost: HUT_BASE_COST, action: null, holding: false }
+    : buildingButton(g, cap);
+  panel.innerHTML = `
+    <button id="buy-unit" class="buy ${h?.kind === 'unit' ? 'holding' : ''}" aria-label="${UNIT_NAMES[heldStrength]} ${unitCost}">
+      ${iconSvg('unit', heldStrength)}<span class="cost">${unitCost}</span></button>
+    <button id="buy-building" class="buy ${build.holding ? 'holding' : ''}" aria-label="${build.kind} ${build.cost}">
+      ${iconSvg(build.kind)}<span class="cost">${build.cost}</span></button>`;
+  const bu = $('buy-unit') as HTMLButtonElement;
+  const bb = $('buy-building') as HTMLButtonElement;
+  if (cap === undefined || !build.action) {
+    bu.disabled = bb.disabled = true;
+    return;
+  }
+  const unitAction: Action = { t: 'buyUnit', cap };
+  const buildAction = build.action;
+  bu.disabled = !isLegal(g, unitAction);
+  bu.onclick = () => dispatch(unitAction);
+  bb.disabled = !isLegal(g, buildAction);
+  bb.onclick = () => dispatch(buildAction);
+}
+
+const BUILD_ORDER: Building[] = ['hut', 'tower', 'castle'];
+
+/**
+ * One button for all buildings. Nothing held: it buys the first affordable of
+ * hut → tower → castle. Holding a building: it shows that building (what a tap on
+ * the map places) and tapping swaps to the next affordable one in that order.
+ */
+function buildingButton(
+  g: GameState, cap: number,
+): { kind: Building; cost: number; action: Action; holding: boolean } {
+  const act = (kind: Building): Action => ({ t: 'build', cap, kind });
+  const h = g.hand?.cap === cap && g.hand.kind !== 'unit' ? g.hand : null;
+  if (h) {
+    const held = h.kind as Building;
+    const at = BUILD_ORDER.indexOf(held);
+    const next = [1, 2].map((d) => BUILD_ORDER[(at + d) % 3]).find((k) => isLegal(g, act(k)));
+    return { kind: held, cost: h.cost ?? buildCost(g, cap, held), action: act(next ?? held), holding: true };
+  }
+  const first = BUILD_ORDER.find((k) => isLegal(g, act(k))) ?? 'hut';
+  return { kind: first, cost: buildCost(g, cap, first), action: act(first), holding: false };
+}
+
+function renderAiBanner() {
+  document.getElementById('ai-banner')?.remove();
+  if (!game || isHumanTurn() || game.winner !== null) return;
+  const b = document.createElement('div');
+  b.id = 'ai-banner';
+  b.innerHTML = `<span>${esc(game.players[game.current].name)} is playing…</span><button>${fastForward ? '▶▶ Fast' : '▶▶'}</button>`;
+  b.querySelector('button')!.onclick = () => {
+    fastForward = !fastForward;
+    renderAiBanner();
+  };
+  wrap.appendChild(b);
+}
+
+// ------------------------------------------------------------------ camera
+
+function fit() {
+  if (!game) return;
+  const [bw, bh] = boardSize(game.w, game.h, S);
+  const r = wrap.getBoundingClientRect();
+  cam.scale = Math.min(r.width / bw, r.height / bh) * 0.97;
+  cam.tx = (r.width - bw * cam.scale) / 2;
+  cam.ty = (r.height - bh * cam.scale) / 2;
+  applyCam();
+}
+
+function zoomAt(x: number, y: number, factor: number) {
+  const r = wrap.getBoundingClientRect();
+  const [bw, bh] = boardSize(game!.w, game!.h, S);
+  const min = Math.min(r.width / bw, r.height / bh) * 0.9;
+  const ns = Math.min(Math.max(cam.scale * factor, min), min * 4);
+  const k = ns / cam.scale;
+  cam.tx = x - (x - cam.tx) * k;
+  cam.ty = y - (y - cam.ty) * k;
+  cam.scale = ns;
+  applyCam();
+}
+
+function tileAt(clientX: number, clientY: number): number | null {
+  if (!game) return null;
+  const r = wrap.getBoundingClientRect();
+  const bx = (clientX - r.left - cam.tx) / cam.scale;
+  const by = (clientY - r.top - cam.ty) / cam.scale;
+  let best: number | null = null;
+  let bd = S * S;
+  game.tiles.forEach((t, i) => {
+    if (!t.land) return;
+    const [x, y] = hexCenter(i, game!.w, S);
+    const d = (x - bx) ** 2 + (y - by) ** 2;
+    if (d < bd) {
+      bd = d;
+      best = i;
+    }
+  });
+  return best;
+}
+
+// ------------------------------------------------------------------ input
+
+const pointers = new Map<number, { x: number; y: number }>();
+let gesture: { x: number; y: number; tx: number; ty: number; moved: boolean; multi: boolean; dist: number; scale: number } | null = null;
+let pressTimer: number | undefined;
+
+wrap.addEventListener('pointerdown', (e) => {
+  if ((e.target as HTMLElement).closest('#ai-banner')) return;
+  try {
+    wrap.setPointerCapture(e.pointerId);
+  } catch {
+    /* pointer already gone */
+  }
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 1) {
+    gesture = { x: e.clientX, y: e.clientY, tx: cam.tx, ty: cam.ty, moved: false, multi: false, dist: 0, scale: cam.scale };
+    clearTimeout(pressTimer);
+    pressTimer = window.setTimeout(() => {
+      if (gesture && !gesture.moved && !gesture.multi) {
+        gesture.moved = true; // swallow the tap
+        longPress(e.clientX, e.clientY);
+      }
+    }, 480);
+  } else if (pointers.size === 2 && gesture) {
+    const [a, b] = [...pointers.values()];
+    gesture.multi = true;
+    gesture.dist = Math.hypot(a.x - b.x, a.y - b.y);
+    gesture.scale = cam.scale;
+    clearTimeout(pressTimer);
+  }
+});
+
+wrap.addEventListener('pointermove', (e) => {
+  if (!pointers.has(e.pointerId) || !gesture) return;
+  const prev = pointers.get(e.pointerId)!;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size >= 2) {
+    const [a, b] = [...pointers.values()];
+    const dist = Math.hypot(a.x - b.x, a.y - b.y);
+    const r = wrap.getBoundingClientRect();
+    zoomAt((a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top, dist / gesture.dist);
+    gesture.dist = dist;
+    // Pan with the midpoint too.
+    cam.tx += (e.clientX - prev.x) / 2;
+    cam.ty += (e.clientY - prev.y) / 2;
+    applyCam();
+    return;
+  }
+  if (!gesture.moved && Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) > 10) gesture.moved = true;
+  if (gesture.moved && !gesture.multi) {
+    cam.tx = gesture.tx + e.clientX - gesture.x;
+    cam.ty = gesture.ty + e.clientY - gesture.y;
+    applyCam();
+  }
+});
+
+function endPointer(e: PointerEvent) {
+  if (!pointers.has(e.pointerId)) return;
+  pointers.delete(e.pointerId);
+  clearTimeout(pressTimer);
+  if (pointers.size === 0 && gesture) {
+    if (!gesture.moved && !gesture.multi && e.type === 'pointerup') tap(e.clientX, e.clientY);
+    gesture = null;
+  } else if (pointers.size === 1 && gesture) {
+    // Continue as a pan from the remaining finger.
+    const [p] = [...pointers.values()];
+    Object.assign(gesture, { x: p.x, y: p.y, tx: cam.tx, ty: cam.ty, moved: true });
+  }
+}
+wrap.addEventListener('pointerup', endPointer);
+wrap.addEventListener('pointercancel', endPointer);
+wrap.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const r = wrap.getBoundingClientRect();
+  zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.12 : 1 / 1.12);
+}, { passive: false });
+wrap.addEventListener('contextmenu', (e) => e.preventDefault());
+
+/** Name of a tile owner; unclaimed land has none. */
+const ownerName = (o: number) => (o < 0 ? 'Unclaimed' : game!.players[o].name);
+
+function longPress(x: number, y: number) {
+  const i = tileAt(x, y);
+  if (i === null || !game) return;
+  const t = game.tiles[i];
+  const what = t.unit ? UNIT_NAMES[t.unit] + (t.acted ? ' (done)' : '')
+    : t.feature ? t.feature[0].toUpperCase() + t.feature.slice(1) : 'Empty';
+  const extra = t.feature === 'capital' && t.owner === game.current ? ` · 💰 ${t.money}` : '';
+  toast(`${ownerName(t.owner)}: ${what}${extra} · Defence ${defence(game, i)}`, 2500);
+  buzz(10);
+}
+
+function tap(x: number, y: number) {
+  if (!game || !isHumanTurn()) return;
+  const i = tileAt(x, y);
+  const g = game;
+
+  // Holding a bought unit or building: place it on a marked tile; a tap outside
+  // its territory (water, enemy land, another territory) cancels the purchase.
+  if (g.hand) {
+    if (i !== null && handTargets(g).has(i)) dispatch({ t: 'place', to: i });
+    else if (i === null || !territoryOf(g, g.hand.cap).includes(i)) dispatch({ t: 'cancelHand' });
+    else toast(g.hand.kind === 'unit' ? 'Not strong enough or out of reach' : g.hand.kind === 'hut' ? 'Huts go on empty tiles next to the capital or another hut' : `${g.hand.kind === 'tower' ? 'Towers' : 'Castles'} go on empty tiles in this territory`);
+    return;
+  }
+
+  if (i === null) {
+    selectedUnit = null;
+    render();
+    return;
+  }
+  const t = g.tiles[i];
+  const mine = t.owner === g.current;
+
+  if (selectedUnit !== null) {
+    if (i === selectedUnit) {
+      selectedUnit = null;
+      render();
+      return;
+    }
+    const targets = targetsFrom(g, selectedUnit);
+    if (targets.has(i)) {
+      dispatch({ t: 'move', from: selectedUnit, to: i });
+      return;
+    }
+    if (!mine) {
+      toast(`Defence ${defence(g, i)} — needs strength ${defence(g, i) + 1}`);
+      return;
+    }
+  }
+
+  if (mine && t.unit && !t.acted) {
+    selectedUnit = i;
+    anchor = i;
+  } else if (mine) {
+    selectedUnit = null;
+    anchor = i;
+    if (territoryOf(g, i).length === 1 && t.unit) toast('No capital here — this unit starves next turn unless it links up');
+  } else {
+    selectedUnit = null;
+    toast(`${ownerName(t.owner)} · defence ${defence(g, i)}`);
+  }
+  render();
+}
+
+// ------------------------------------------------------------------ actions
+
+function dispatch(a: Action) {
+  if (!game) return;
+  const before = game;
+  const after = apply(game, a);
+  if (after === before) return;
+  if (game.players[game.current].human && a.t !== 'endTurn') history.push(before);
+  game = after;
+
+  if (a.t === 'move' || a.t === 'place') {
+    const kind = a.t === 'move' ? targetsFrom(before, a.from).get(a.to) : handTargets(before).get(a.to);
+    if (kind === 'attack') buzz(25);
+    selectedUnit = null;
+    anchor = a.to;
+    // Keep the unit selected if it can still act (moved or merged inside its territory).
+    if (kind === 'move' || kind === 'merge') {
+      if (targetsFrom(game, a.to).size) selectedUnit = a.to;
+    }
+  }
+  save();
+  if (a.t === 'endTurn') onTurnStart();
+  else if (game.winner !== null) showGameOver();
+  else render();
+}
+
+function undo() {
+  if (!history.length) return;
+  game = history.pop()!;
+  selectedUnit = null;
+  save();
+  render();
+}
+
+function endTurn() {
+  if (!game || !isHumanTurn()) return;
+  dispatch({ t: 'endTurn' });
+}
+
+/** True while the current player still has a unit that can act or money for a peasant. */
+function hasMovesLeft(g: GameState): boolean {
+  return idleUnits(g).length > 0
+    || allTerritories(g, g.current).some((t) => t.cap >= 0 && g.tiles[t.cap].money >= PEASANT_COST);
+}
+
+function onTurnStart() {
+  history = [];
+  toastEl.hidden = true;
+  selectedUnit = null;
+  anchor = null;
+  const g = game!;
+  if (g.winner !== null) {
+    render();
+    showGameOver();
+    return;
+  }
+  if (!g.players[g.current].human) {
+    render();
+    runAi();
+    return;
+  }
+  // Pre-select the richest territory.
+  const terrs = allTerritories(g, g.current).filter((t) => t.cap >= 0);
+  terrs.sort((a, b) => g.tiles[b.cap].money - g.tiles[a.cap].money);
+  anchor = terrs[0]?.cap ?? null;
+  if (humans() >= 2) showHandoff();
+  else render();
+}
+
+function runAi() {
+  clearTimeout(aiTimer);
+  let steps = 0;
+  const step = () => {
+    if (!game || game.players[game.current].human || game.winner !== null) return;
+    let a = nextAction(game);
+    if (++steps > 300) a = { t: 'endTurn' };
+    const before = game;
+    game = apply(game, a);
+    if (game === before && a.t !== 'endTurn') game = apply(game, { t: 'endTurn' });
+    save();
+    if (a.t === 'endTurn' || game.current !== before.current) {
+      onTurnStart();
+      return;
+    }
+    if (game.winner !== null) {
+      render();
+      showGameOver();
+      return;
+    }
+    const speed = aiSpeed();
+    if (speed.step > 0) render();
+    aiTimer = window.setTimeout(step, speed.step);
+  };
+  aiTimer = window.setTimeout(step, aiSpeed().start);
+}
+
+/** The ▶▶ button on the AI banner jumps to lightspeed for the rest of the session's AI turns. */
+function aiSpeed() {
+  return AI_SPEEDS[fastForward ? 3 : settings.aiSpeed];
+}
+
+// ------------------------------------------------------------------ overlays
+
+function showOverlay(html: string) {
+  overlay.innerHTML = `<div class="card">${html}</div>`;
+  overlay.hidden = false;
+}
+const hideOverlay = () => (overlay.hidden = true);
+
+type SeatKind = 'human' | AiLevel | 'off';
+const SEAT_LABEL: Record<SeatKind, string> = { human: 'Human', easy: 'AI · Easy', normal: 'AI · Normal', hard: 'AI · Hard', off: 'Off' };
+const setup = { seats: ['human', 'normal', 'normal', 'normal', 'normal', 'normal'] as SeatKind[] };
+
+function showSetup() {
+  clearTimeout(aiTimer);
+  const saved = loadSave();
+  const seats = setup.seats.map((k, p) => `
+    <div class="seat">
+      <span class="swatch" style="background:${settings.tribes[p].color}"></span>
+      <span class="name">${esc(settings.tribes[p].name)}</span>
+      <button data-seat="${p}" class="${k === 'human' || k === 'off' ? k : `ai ${k}`}">${SEAT_LABEL[k]}</button>
+    </div>`).join('');
+  showOverlay(`
+    <button id="gear" class="gear icon-btn" aria-label="Settings">⚙</button>
+    <h1>Project Slay + Defend</h1>
+    <div class="sub">Conquer the island, hex by hex.</div>
+    ${saved ? '<button id="continue" class="primary" style="width:100%">Continue game</button>' : ''}
+    <div class="label">Players <span class="hint" style="font-weight:400;color:var(--muted)">— tap to switch Human / AI level</span></div>
+    ${seats}
+    <div class="stack">
+      <button id="start" class="primary">New game</button>
+      <button id="game-settings">Game settings</button>
+      <div class="hint center">${optionsSummary()}</div>
+    </div>`);
+  $('gear').onclick = () => showSettings(showSetup);
+  $('game-settings').onclick = showGameSettings;
+  overlay.querySelectorAll<HTMLButtonElement>('[data-seat]').forEach((b) => (b.onclick = () => {
+    const p = +b.dataset.seat!;
+    const order: SeatKind[] = p < 2 ? ['human', 'easy', 'normal', 'hard'] : ['human', 'easy', 'normal', 'hard', 'off'];
+    setup.seats[p] = order[(order.indexOf(setup.seats[p]) + 1) % order.length];
+    showSetup();
+  }));
+  $('start').onclick = () => {
+    const seats = setup.seats
+      .map((k, tribe) => ({ k, tribe }))
+      .filter(({ k }) => k !== 'off')
+      .map(({ k, tribe }) => (k === 'human' ? { human: true, tribe } : { human: false, tribe, ai: k as AiLevel }));
+    game = newGame(seats, settings.game, (Math.random() * 2 ** 31) | 0, settings.tribes);
+    hideOverlay();
+    fit();
+    onTurnStart();
+  };
+  if (saved) {
+    $('continue').onclick = () => {
+      game = saved;
+      applyTribes();
+      hideOverlay();
+      fit();
+      history = [];
+      if (game.players[game.current].human) {
+        anchor = null;
+        render();
+      } else {
+        render();
+        runAi();
+      }
+    };
+  }
+}
+
+const cap1 = (t: string) => t[0].toUpperCase() + t.slice(1);
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+const regionsLabel = (r: number) => (r === 0 ? 'Scattered' : `${r} region${r === 1 ? '' : 's'} per tribe`);
+
+type SliderKey = 'trees' | 'startMoney' | 'regions' | 'neutral';
+
+/**
+ * Game-settings sliders. Positions 0..max (in `step`s) are numbers; one extra
+ * step past `max` means "random", rolled when the game starts.
+ */
+function sliderDefs(o: GameOptions): Record<SliderKey, { label: string; max: number; step: number; scale: number; fmt: (v: number) => string }> {
+  return {
+    trees: { label: 'Tree density', max: 80, step: 5, scale: 100, fmt: pct },
+    startMoney: { label: 'Start money per region', max: 30, step: 1, scale: 1, fmt: (v) => `${v} coins` },
+    regions: { label: 'Starting regions', max: MAX_REGIONS[o.size], step: 1, scale: 1, fmt: regionsLabel },
+    neutral: { label: 'Unclaimed land', max: 75, step: 5, scale: 100, fmt: pct },
+  };
+}
+
+const showValue = (v: OrRandom, fmt: (v: number) => string) => (v === 'random' ? 'Random' : fmt(v));
+
+/** One-line summary of the game options, shown under the Game settings button. */
+function optionsSummary(): string {
+  const o = settings.game;
+  const d = sliderDefs(o);
+  const part = (k: SliderKey, what: string) => `${showValue(o[k], d[k].fmt).toLowerCase()}${what}`;
+  return `${cap1(o.size)} map · ${part('trees', ' trees')} · ${part('startMoney', '')} · ` +
+    `${part('regions', o.regions === 'random' ? ' regions' : '')} · ${part('neutral', ' unclaimed')}`;
+}
+
+function showGameSettings() {
+  const o = settings.game;
+  const defs = sliderDefs(o);
+  const sizes = (['small', 'medium', 'large', 'huge'] as MapSize[])
+    .map((z) => `<button data-size="${z}" class="${o.size === z ? 'on' : ''}">${cap1(z)}</button>`).join('');
+  const sliders = (Object.keys(defs) as SliderKey[]).map((k) => {
+    const d = defs[k];
+    const v = o[k];
+    const pos = v === 'random' ? d.max + d.step : Math.round(v * d.scale);
+    return `<label class="slider"><span>${d.label}</span><b id="v-${k}">${showValue(v, d.fmt)}</b>
+      <input type="range" data-slider="${k}" min="0" max="${d.max + d.step}" step="${d.step}" value="${pos}"></label>`;
+  }).join('');
+  showOverlay(`
+    <h2>Game settings</h2>
+    <div class="label">Map size</div>
+    <div class="seg">${sizes}</div>
+    ${sliders}
+    <div class="hint">Far right on a slider = random, rolled when the game starts. Regions 0 = tiles scattered at random.</div>
+    <div class="stack">
+      <button id="gs-done" class="primary">Done</button>
+      <button id="gs-reset">Reset to defaults</button>
+    </div>`);
+  const commit = () => saveSettings(settings);
+  overlay.querySelectorAll<HTMLInputElement>('[data-slider]').forEach((el) => (el.oninput = () => {
+    const k = el.dataset.slider as SliderKey;
+    const d = defs[k];
+    const v: OrRandom = +el.value > d.max ? 'random' : +el.value / d.scale;
+    o[k] = v;
+    $(`v-${k}`).textContent = showValue(v, d.fmt);
+    commit();
+  }));
+  overlay.querySelectorAll<HTMLButtonElement>('[data-size]').forEach((b) => (b.onclick = () => {
+    o.size = b.dataset.size as MapSize;
+    if (o.regions !== 'random') o.regions = Math.min(o.regions, MAX_REGIONS[o.size]);
+    commit();
+    showGameSettings();
+  }));
+  $('gs-reset').onclick = () => {
+    settings.game = { ...DEFAULT_OPTIONS };
+    commit();
+    showGameSettings();
+  };
+  $('gs-done').onclick = showSetup;
+}
+
+function showRules(back: () => void) {
+  showOverlay(`
+    <h2>How to play</h2>
+    <div class="rules">
+      <ul>
+        <li>Win by owning the whole island.</li>
+        <li>Connected tiles of your colour form a <b>territory</b>. Territories of 2+ tiles have a <b>capital</b> 🏠 that holds the money.</li>
+        <li>Each turn a territory earns <b>+1 per tile</b> (trees earn nothing) and pays <b>wages</b> for its units. If it can't pay, all its units die.</li>
+        <li>Tap a territory, then <b>Peasant</b> to buy one and tap a tile to place it. Tap Peasant again while holding to upgrade.</li>
+        <li>The building button cycles <b>hut → tower → castle</b>: tap it to buy, tap again to swap. A <b>hut</b> gives +${HUT_INCOME} income per round but no defence. Huts must be built next to your capital or another hut. The first hut in a territory costs ${HUT_BASE_COST}, each one already there adds ${HUT_COST_STEP}.</li>
+        <li>Drop units onto each other to <b>merge</b> them into stronger ones.</li>
+        <li>Tap a unit, then a tile with a <b>red dot</b> to attack. A tile is defended by the strongest unit, tower, castle or capital on it or next to it (same territory). You need to be <b>stronger</b> to take it.</li>
+        <li>Each unit moves <b>once per turn</b>, up to <b>${MOVE_RANGE} tiles</b> through its own territory. Attacking or chopping a tree counts as that move. Merging does not: two unmoved units merge into one that can still move, but merging into a unit that already moved gives a unit that is done. Newly bought units are placed anywhere in the territory and can still move. Chopping a tree earns the territory <b>+${TREE_BONUS} coins</b>.</li>
+        <li>Trees spread: pines inland (next to 2+ pines), palms along the coast. Units who die leave graves that grow into trees.</li>
+        <li>Long-press any tile to see what it is and its defence. Pinch to zoom, drag to pan.</li>
+      </ul>
+      <table>
+        <tr><th>Unit</th><th>Str.</th><th>Wage</th></tr>
+        <tr><td>Peasant (1 pip)</td><td>1</td><td>2</td></tr>
+        <tr><td>Spearman (2 pips)</td><td>2</td><td>6</td></tr>
+        <tr><td>Knight (3 pips)</td><td>3</td><td>18</td></tr>
+        <tr><td>Baron (4 pips)</td><td>4</td><td>54</td></tr>
+        <tr><td>Tower (${TOWER_COST})</td><td>${TOWER_DEFENCE}</td><td>0</td></tr>
+        <tr><td>Castle (${CASTLE_COST})</td><td>${CASTLE_DEFENCE}</td><td>0</td></tr>
+        <tr><td>Hut (${HUT_BASE_COST}+)</td><td>0</td><td>+${HUT_INCOME}</td></tr>
+        <tr><td>Capital</td><td>1</td><td>—</td></tr>
+      </table>
+    </div>
+    <div class="stack"><button id="back" class="primary">Got it</button></div>`);
+  $('back').onclick = back;
+}
+
+/** Copies tribe names and colours from settings onto the running game. */
+function applyTribes() {
+  if (!game) return;
+  game.players.forEach((pl, i) => {
+    const t = settings.tribes[pl.tribe ?? i];
+    pl.name = t.name;
+    pl.color = t.color;
+  });
+  save();
+}
+
+function showSettings(back: () => void) {
+  const rows = settings.tribes.map((t, i) => `
+    <div class="seat">
+      <input type="color" class="color-in" data-color="${i}" value="${t.color}" aria-label="Colour of tribe ${i + 1}">
+      <input type="text" class="name-in" data-name="${i}" value="${esc(t.name)}" maxlength="12" aria-label="Name of tribe ${i + 1}">
+    </div>`).join('');
+  showOverlay(`
+    <h2>Settings</h2>
+    <div class="label">Visuals</div>
+    <label class="toggle"><input type="checkbox" id="set-patterns" ${settings.patterns ? 'checked' : ''}>
+      <span>Tile patterns <span class="hint">— helps tell tribes apart without colour</span></span></label>
+    <div class="label">Gameplay</div>
+    <label class="slider"><span>AI speed</span><b id="v-aispeed">${AI_SPEEDS[settings.aiSpeed].name}</b>
+      <input type="range" id="set-aispeed" min="0" max="3" step="1" value="${settings.aiSpeed}"></label>
+    <div class="label">Tribes</div>
+    ${rows}
+    <div class="stack">
+      <button id="set-done" class="primary">Done</button>
+      <button id="set-reset">Reset tribes to default</button>
+    </div>`);
+  const commit = () => {
+    saveSettings(settings);
+    applyTribes();
+  };
+  const sp = $('set-aispeed') as HTMLInputElement;
+  sp.oninput = () => {
+    settings.aiSpeed = +sp.value;
+    $('v-aispeed').textContent = AI_SPEEDS[settings.aiSpeed].name;
+    commit();
+  };
+  ($('set-patterns') as HTMLInputElement).onchange = (e) => {
+    settings.patterns = (e.target as HTMLInputElement).checked;
+    commit();
+  };
+  overlay.querySelectorAll<HTMLInputElement>('[data-color]').forEach((el) => (el.oninput = () => {
+    settings.tribes[+el.dataset.color!].color = el.value;
+    commit();
+  }));
+  overlay.querySelectorAll<HTMLInputElement>('[data-name]').forEach((el) => (el.oninput = () => {
+    settings.tribes[+el.dataset.name!].name = el.value.trim() || defaultTribes()[+el.dataset.name!].name;
+    commit();
+  }));
+  $('set-reset').onclick = () => {
+    settings.tribes = defaultTribes();
+    commit();
+    showSettings(back);
+  };
+  $('set-done').onclick = () => {
+    if (back === showMenu) {
+      hideOverlay();
+      render();
+    } else back();
+  };
+}
+
+/** Next-turn income − wages of every clan, summed over its territories with a capital. */
+function showClans() {
+  const g = game!;
+  const stats = g.players.map((pl, p) => {
+    let inc = 0, wages = 0;
+    for (const t of allTerritories(g, p)) {
+      if (t.cap < 0) continue;
+      inc += income(g, t.tiles);
+      wages += upkeep(g, t.tiles);
+    }
+    return { pl, p, inc, wages, net: inc - wages };
+  });
+  // Highest net income first; knocked-out clans last.
+  stats.sort((a, b) => Number(a.pl.out) - Number(b.pl.out) || b.net - a.net);
+  const rows = stats.map(({ pl, p, inc, wages, net }) => {
+    return `
+      <div class="clan ${pl.out ? 'out' : ''} ${p === g.current ? 'current' : ''}">
+        <span class="swatch" style="background:${pl.color}"></span>
+        <span class="name">${esc(pl.name)}${pl.human ? '' : ` <span class="tag">AI ${pl.ai ?? 'normal'}</span>`}</span>
+        ${pl.out ? '<span class="tag">out</span>' : `
+        <span class="h-net ${net < 0 ? 'neg' : 'pos'}">${net < 0 ? '−' : '+'}${Math.abs(net)}</span>
+        <span class="h-flow">+${inc} −${wages}</span>`}
+      </div>`;
+  }).join('');
+  showOverlay(`
+    <h2>Clans — next turn</h2>
+    ${rows}
+    <div class="stack"><button id="clans-close" class="primary">Close</button></div>`);
+  $('clans-close').onclick = hideOverlay;
+}
+
+function showHandoff() {
+  const pl = game!.players[game!.current];
+  showOverlay(`
+    <div class="center">
+      <h2>Pass the device to</h2>
+      <div class="big-swatch" style="background:${pl.color}"></div>
+      <h1>${esc(pl.name)}</h1>
+      <div class="stack"><button id="ready" class="primary">I'm ready</button></div>
+    </div>`);
+  $('ready').onclick = () => {
+    hideOverlay();
+    render();
+  };
+}
+
+function showGameOver() {
+  const g = game!;
+  const w = g.players[g.winner!];
+  localStorage.removeItem(SAVE_KEY);
+  showOverlay(`
+    <div class="center">
+      <h2>${w.human ? '🏆 Victory!' : 'Game over'}</h2>
+      <div class="big-swatch" style="background:${w.color}"></div>
+      <p><b>${esc(w.name)}</b> ${w.human ? 'conquered' : 'took'} the island in ${g.turn} turns.</p>
+      <div class="stack"><button id="again" class="primary">New game</button></div>
+    </div>`);
+  $('again').onclick = showSetup;
+}
+
+function showMenu() {
+  showOverlay(`
+    <h2>Menu</h2>
+    <div class="stack">
+      <button id="resume" class="primary">Resume</button>
+      <button id="m-rules">How to play</button>
+      <button id="m-settings">Settings</button>
+      <button id="m-fit">Reset zoom</button>
+      <button id="m-new">Quit to main menu</button>
+    </div>`);
+  $('resume').onclick = hideOverlay;
+  $('m-rules').onclick = () => showRules(showMenu);
+  $('m-settings').onclick = () => showSettings(showMenu);
+  $('m-fit').onclick = () => {
+    hideOverlay();
+    fit();
+  };
+  $('m-new').onclick = showSetup;
+}
+
+// ------------------------------------------------------------------ wiring
+
+$('undo-btn').onclick = undo;
+$('end-btn').onclick = endTurn;
+$('menu-btn').onclick = showMenu;
+$('player-chip').addEventListener('click', (e) => {
+  if (game && (e.target as HTMLElement).closest('.swatch')) showClans();
+});
+// Refit only when the width changes (orientation), not when mobile browser bars slide.
+let lastWidth = window.innerWidth;
+window.addEventListener('resize', () => {
+  if (Math.abs(window.innerWidth - lastWidth) > 40) fit();
+  lastWidth = window.innerWidth;
+});
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+
+showSetup();
