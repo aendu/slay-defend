@@ -757,17 +757,17 @@ function showSettings(back: () => void) {
     </div>`).join('');
   showOverlay(`
     <h2>Settings</h2>
+    <div class="label">Tribes</div>
+    ${rows}
+    <a href="#" id="set-reset" class="link small">Reset tribes to default</a>
     <div class="label">Visuals</div>
     <label class="toggle"><input type="checkbox" id="set-patterns" ${settings.patterns ? 'checked' : ''}>
       <span>Tile patterns <span class="hint">— helps tell tribes apart without colour</span></span></label>
     <div class="label">Gameplay</div>
     <label class="slider"><span>AI speed</span><b id="v-aispeed">${AI_SPEEDS[settings.aiSpeed].name}</b>
       <input type="range" id="set-aispeed" min="0" max="3" step="1" value="${settings.aiSpeed}"></label>
-    <div class="label">Tribes</div>
-    ${rows}
     <div class="stack">
       <button id="set-done" class="primary">Done</button>
-      <button id="set-reset">Reset tribes to default</button>
     </div>`);
   const commit = () => {
     saveSettings(settings);
@@ -791,7 +791,8 @@ function showSettings(back: () => void) {
     settings.tribes[+el.dataset.name!].name = el.value.trim() || defaultTribes()[+el.dataset.name!].name;
     commit();
   }));
-  $('set-reset').onclick = () => {
+  $('set-reset').onclick = (e) => {
+    e.preventDefault();
     settings.tribes = defaultTribes();
     commit();
     showSettings(back);
