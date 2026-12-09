@@ -1,5 +1,7 @@
 # Project Slay + Defend — Requirements (v0.2)
 
+App version is set in package.json and shown in the About dialog.
+
 *Working title / placeholder.*
 
 A small turn-based strategy game for the mobile web, inspired by the mechanics of

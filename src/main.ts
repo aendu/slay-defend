@@ -641,6 +641,7 @@ function showAbout(back: () => void) {
     <div class="about">
       ${appIconSvg()}
       <h2>Project Slay + Defend</h2>
+      <div class="version">Version ${__APP_VERSION__}</div>
       <p>A small strategy game for your phone: grow your territory, pay your army and take the whole island.</p>
       <a href="#" id="about-rules" class="link">Read the rules</a>
       <div id="install-help" class="hint" hidden></div>
