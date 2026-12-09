@@ -122,7 +122,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 
 ### 3.7 Quality of life
 - **[Must]** Undo for the current turn (until the turn ends).
-- **[Should]** Auto-save to localStorage; resume the game after a reload.
+- **[Could]** Save system: resume a game after a reload. (A "Continue game" button was removed for now; the game is still auto-saved in the background.)
 - **[Should]** Highlight territories that still have money or idle units ("needs attention").
 - **[Could]** Short interactive tutorial or first-game hints.
 - **[Could]** Stats screen at the end (turns, tiles, units lost).

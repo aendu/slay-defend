@@ -59,22 +59,7 @@ function save() {
   if (game) localStorage.setItem(SAVE_KEY, JSON.stringify(game));
 }
 
-function loadSave(): GameState | null {
-  try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    const s = raw ? (JSON.parse(raw) as GameState) : null;
-    if (s && (s.v ?? 1) < 2) {
-      // Version 1 called the 2-defence building a castle; it is now the tower.
-      for (const t of s.tiles) if (t.feature === 'castle') t.feature = 'tower';
-      if (s.hand?.kind === 'castle') s.hand.kind = 'tower';
-      s.v = 2;
-    }
-    return s && s.winner === null ? s : null;
-  } catch {
-    return null;
-  }
-}
-
+// Games are still auto-saved (save()); loading them back is left for a later save system.
 function currentTargets(): Map<number, TargetKind> {
   if (!game || !isHumanTurn()) return new Map();
   if (game.hand) return handTargets(game);
@@ -511,7 +496,6 @@ const setup = { seats: ['human', 'normal', 'normal', 'normal', 'normal', 'normal
 
 function showSetup() {
   clearTimeout(aiTimer);
-  const saved = loadSave();
   const seats = setup.seats.map((k, p) => `
     <div class="seat">
       <span class="swatch" style="background:${settings.tribes[p].color}"></span>
@@ -527,7 +511,6 @@ function showSetup() {
         <div class="sub">Conquer the island, hex by hex.</div>
       </header>
       <section class="start-sheet">
-        ${saved ? '<button id="continue" class="primary wide">Continue game</button>' : ''}
         <div class="label">Players <span class="hint">— tap to switch Human / AI level</span></div>
         <div class="seats">${seats}</div>
         <div class="start-actions">
@@ -556,22 +539,6 @@ function showSetup() {
     fit();
     onTurnStart();
   };
-  if (saved) {
-    $('continue').onclick = () => {
-      game = saved;
-      applyTribes();
-      hideOverlay();
-      fit();
-      history = [];
-      if (game.players[game.current].human) {
-        anchor = null;
-        render();
-      } else {
-        render();
-        runAi();
-      }
-    };
-  }
 }
 
 const cap1 = (t: string) => t[0].toUpperCase() + t.slice(1);
