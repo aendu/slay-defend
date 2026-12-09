@@ -697,9 +697,9 @@ function showRules(back: () => void) {
       <table>
         <tr><th>Unit</th><th>Str.</th><th>Wage</th></tr>
         <tr><td>${iconSvg('unit', 1)} Peasant</td><td>1</td><td>2</td></tr>
-        <tr><td>${iconSvg('unit', 2)} Spearman</td><td>2</td><td>6</td></tr>
-        <tr><td>${iconSvg('unit', 3)} Knight</td><td>3</td><td>18</td></tr>
-        <tr><td>${iconSvg('unit', 4)} Baron</td><td>4</td><td>54</td></tr>
+        <tr><td>${iconSvg('unit', 2)} Militia</td><td>2</td><td>6</td></tr>
+        <tr><td>${iconSvg('unit', 3)} Swordsman</td><td>3</td><td>18</td></tr>
+        <tr><td>${iconSvg('unit', 4)} Knight</td><td>4</td><td>54</td></tr>
         <tr><td>${iconSvg('tower')} Tower (${TOWER_COST})</td><td>${TOWER_DEFENCE}</td><td>0</td></tr>
         <tr><td>${iconSvg('castle')} Castle (${CASTLE_COST})</td><td>${CASTLE_DEFENCE}</td><td>0</td></tr>
         <tr><td>${iconSvg('hut')} Hut (${HUT_BASE_COST}+)</td><td>0</td><td>+${HUT_INCOME}</td></tr>

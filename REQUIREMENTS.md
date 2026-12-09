@@ -44,7 +44,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 | Map | Random island of hex tiles, split between up to 6 players |
 | Territory | Group of connected same-colour hexes; 2+ hexes get a capital that holds the money |
 | Income | +1 per hex without a tree, at start of turn |
-| Units | Peasant (1), Spearman (2), Knight (3), Baron (4). Only peasants are bought (10); stronger units come from merging (1+1=2, 1+2=3, 2+2=4) |
+| Units | Peasant (1), Militia (2), Swordsman (3), Knight (4). Only peasants are bought (10); stronger units come from merging (1+1=2, 1+2=3, 2+2=4) |
 | Upkeep | 2 / 6 / 18 / 54 per turn — costs grow steeply with strength |
 | Bankruptcy | Territory can't pay wages → all its units die → graves → trees |
 | Castle | Costs 15, no upkeep, defends at strength 2 |
@@ -86,7 +86,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 
 ### 3.3 Economy
 - **[Must]** Income +1 per tree-free tile, per territory, at turn start.
-- **[Must]** Upkeep: peasant 2, spearman 6, knight 18, baron 54, deducted at turn start. If a territory can't pay, it goes bankrupt: all its units die and leave graves.
+- **[Must]** Upkeep: peasant 2, militia 6, swordsman 18, knight 54, deducted at turn start. If a territory can't pay, it goes bankrupt: all its units die and leave graves.
 - **[Must]** Buy a peasant (10), a tower (15, defence 2) or a castle (32, defence 3). Buildings have no upkeep.
 - **[Must]** One building button cycles hut → tower → castle (skipping ones you can't afford); it shows the held building.
 - **[Must]** The unit button shows the held unit (a peasant when nothing is held) and its total cost; each further tap upgrades the held unit by one level (+10).
@@ -115,7 +115,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 - **[Must]** AI opponent: buy, merge, attack weak tiles next to its territories, chop trees, avoid bankruptcy.
 - **[Must]** 4 AI levels, chosen per tribe in setup (Human → AI Easy → AI Normal → AI Hard → AI Very hard → Off):
   - *Easy*: about half its units sit idle each turn, picks random targets, buys only peasants, builds nothing.
-  - *Normal*: greedy best attack, buys up to knights, builds towers/castles/huts.
+  - *Normal*: greedy best attack, buys up to swordsmen, builds towers/castles/huts.
   - *Hard*: like Normal, but simulates each attack one move ahead and picks the one that hurts the victim's economy most (capitals, starving cut-off units, lost income).
   - *Very hard*: searches every possible action (moves, merges, purchases with where they go, buildings) and scores the resulting board: own economy and army, damage to enemies, and tiles left too weak against what enemies could attack with next turn. Spends spare money instead of hoarding it. No cheating: same rules and information as a human.
 - **[Must]** AI turns animate quickly, with a fast-forward option.
@@ -153,7 +153,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 ## 5. Visual design (MVP placeholder)
 
 - Flat hexes in 6 distinct player colours, thin borders between territories.
-- Units: self-made villager figures drawn in the style of the huts and castles (design in design/units.html): 1 a plain peasant, 2 a figure with a pitchfork (Heugabel) and straw hat, 3 a figure with a helmet and sword, 4 a rider with a helmet and red plume on a brown horse. Not the original Slay sprites.
+- Units: self-made villager figures drawn in the style of the huts and castles (design in design/units.html): 1 Peasant, a plain figure; 2 Militia, with a pitchfork (Heugabel) and straw hat; 3 Swordsman, with a helmet and sword; 4 Knight, a rider with a helmet and red plume on a brown horse. Not the original Slay sprites.
 - Capital: small house shape with a coin count. Castle: a simple tower shape.
 - Trees: two simple shapes (triangle = pine, a "starburst" = palm). Grave: small cross or slab.
 - A proper visual design will be worked out together later.

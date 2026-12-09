@@ -4,7 +4,7 @@ export interface Tile {
   land: boolean;
   /** Player index, -1 for water. */
   owner: number;
-  /** Unit strength 0 (none) .. 4 (baron). */
+  /** Unit strength 0 (none) .. 4 (knight). */
   unit: number;
   /** Unit has used its action (attack / chop) this turn. */
   acted: boolean;
@@ -72,7 +72,7 @@ export const HUT_INCOME = 4;
 export const HUT_BASE_COST = 12;
 export const HUT_COST_STEP = 2;
 export const WAGES = [0, 2, 6, 18, 54];
-export const UNIT_NAMES = ['', 'Peasant', 'Spearman', 'Knight', 'Baron'];
+export const UNIT_NAMES = ['', 'Peasant', 'Militia', 'Swordsman', 'Knight'];
 export const MAX_STRENGTH = 4;
 /** How many tiles a unit may move per turn (an attack counts as the last step). */
 export const MOVE_RANGE = 4;

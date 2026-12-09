@@ -37,7 +37,7 @@ function patternDefs(colors: string[], on: boolean): string {
 // --- Units: small villagers drawn like the huts and castles ---
 const INK = '#1b2631';
 const UNIT_SKIN = '#f1c79b';
-/** Coat colour per strength: peasant, pitchfork, swordsman, knight. */
+/** Coat colour per strength: peasant, militia, swordsman, knight. */
 const UNIT_COAT = ['', '#fff8e6', '#c9a86a', '#8fb0c8', '#c9d1d6'];
 const UNIT_ST = `stroke="${INK}" stroke-width="1.5" stroke-linejoin="round"`;
 const stroke = (d: string, c: string, w: number) =>
