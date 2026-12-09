@@ -144,6 +144,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 - **[Must]** No hover-only information; long-press shows a tile tooltip.
 - **[Must]** Prevent accidental browser gestures (pull-to-refresh, double-tap zoom) on the board.
 - **[Must]** Installable as a home-screen app (web manifest, icons), works offline (service worker).
+- **[Must]** Installed apps update themselves: each build publishes version.json; when the app opens or comes back to the screen it compares that with its own version. On the start screen a newer version loads right away; during a game it loads the next time the start screen opens. The service worker always revalidates with the server, so the browser's 10-minute cache never hides an update.
 - **[Should]** Haptic feedback (`navigator.vibrate`) on capture, where supported.
 - **[Must]** Optional tile patterns (Settings, default off) so tribes can be told apart without colour.
 - **[Must]** Settings: toggle patterns; rename and recolour the 6 tribes.

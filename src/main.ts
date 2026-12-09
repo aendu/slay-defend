@@ -29,6 +29,7 @@ let selectedUnit: number | null = null;
 let anchor: number | null = null; // a tile of the selected territory
 let aiTimer: number | undefined;
 let fastForward = false;
+let updateReady = false; // a newer version is published; load it when the start screen opens
 
 /** AI speed steps: pause between AI actions and before an AI turn starts (ms). */
 const AI_SPEEDS = [
@@ -496,6 +497,8 @@ const setup = { seats: ['human', 'normal', 'normal', 'normal', 'normal', 'normal
 
 function showSetup() {
   clearTimeout(aiTimer);
+  // A newer version came out while a game was running: take it now, before the next game starts.
+  if (updateReady) { reloadFor(newVersion); return; }
   const seats = setup.seats.map((k, p) => `
     <div class="seat">
       <span class="swatch" style="background:${settings.tribes[p].color}"></span>
@@ -874,9 +877,44 @@ window.addEventListener('resize', () => {
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
-// Offline support and installability, only on the published site.
-if (import.meta.env.PROD && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
+// Offline support, installability and updates, only on the published site.
+const published = import.meta.env.PROD && location.protocol.startsWith('http');
+if (published && 'serviceWorker' in navigator) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
+
+/**
+ * Installed apps are resumed from memory rather than reloaded, so they never see a new version by
+ * themselves. Each time the app is opened or comes back to the screen, compare the published
+ * version.json with our own. On the start screen a newer version is loaded right away; during a
+ * game it is loaded the next time the start screen opens.
+ */
+let newVersion = '';
+function reloadFor(version: string) {
+  sessionStorage.setItem('reloadedFor', version);
+  location.reload();
+}
+async function checkForUpdate() {
+  if (!published || !navigator.onLine) return;
+  try {
+    const res = await fetch('./version.json', { cache: 'no-store' });
+    if (!res.ok) return;
+    const { version } = (await res.json()) as { version?: string };
+    if (!version || version === __APP_VERSION__) return;
+    // Reload at most once per new version, so a stale copy can never cause a reload loop.
+    if (sessionStorage.getItem('reloadedFor') === version) return;
+    updateReady = true;
+    newVersion = version;
+    await navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {});
+    if (!overlay.hidden && overlay.querySelector('.start')) reloadFor(version);
+  } catch {
+    // Offline or the file is missing: try again next time.
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') checkForUpdate();
+});
+window.addEventListener('pageshow', (e) => { if (e.persisted) checkForUpdate(); });
+checkForUpdate();
 
 showSetup();

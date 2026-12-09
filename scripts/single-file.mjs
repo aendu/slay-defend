@@ -22,4 +22,7 @@ mkdirSync('docs', { recursive: true });
 writeFileSync(join('docs', 'index.html'), html);
 // Files from public/ (manifest, icons, service worker) make the page installable as an app.
 for (const f of readdirSync('public')) copyFileSync(join(dist, f), join('docs', f));
+// Installed apps compare this with their own version to see that an update is out.
+const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
+writeFileSync(join('docs', 'version.json'), JSON.stringify({ version }) + '\n');
 console.log(`dist/slay-defend.html and docs/index.html (${(html.length / 1024).toFixed(1)} kB)`);
