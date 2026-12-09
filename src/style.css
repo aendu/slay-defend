@@ -275,6 +275,7 @@ button.buy .cost { font-size: 17px; font-weight: 700; font-variant-numeric: tabu
 
 /* ---------- full-screen start screen */
 #overlay.full { padding: 0; background: var(--sea); display: block; }
+#overlay.full[hidden] { display: none; }
 .start {
   width: 100%;
   min-height: 100%;
