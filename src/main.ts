@@ -531,9 +531,9 @@ function showSetup() {
         <div class="label">Players <span class="hint">— tap to switch Human / AI level</span></div>
         <div class="seats">${seats}</div>
         <div class="start-actions">
-          <button id="start" class="primary">New game</button>
           <button id="game-settings">Game settings</button>
           <div class="hint center">${optionsSummary()}</div>
+          <button id="start" class="primary">Start game</button>
         </div>
       </section>
     </div>`);
