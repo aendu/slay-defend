@@ -674,9 +674,13 @@ function showAbout(back: () => void) {
 }
 
 function showRules(back: () => void) {
-  showOverlay(`
-    <h2>How to play</h2>
-    <div class="rules">
+  showFullScreen(`
+    <div class="page">
+    <header class="page-head">
+      <h2>How to play</h2>
+      <button id="back" class="icon-btn close-x" aria-label="Close">✕</button>
+    </header>
+    <div class="rules page-body">
       <ul>
         <li>Win by owning the whole island.</li>
         <li>Connected tiles of your colour form a <b>territory</b>. Territories of 2+ tiles have a <b>capital</b> 🏠 that holds the money.</li>
@@ -701,7 +705,7 @@ function showRules(back: () => void) {
         <tr><td>Capital</td><td>1</td><td>—</td></tr>
       </table>
     </div>
-    <div class="stack"><button id="back" class="primary">Got it</button></div>`);
+    </div>`);
   $('back').onclick = back;
 }
 

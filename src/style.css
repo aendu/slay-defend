@@ -274,7 +274,7 @@ button.buy .cost { font-size: 17px; font-weight: 700; font-variant-numeric: tabu
 .hint { color: var(--muted); font-size: 13px; }
 
 /* ---------- full-screen start screen */
-#overlay.full { padding: 0; background: var(--sea); align-items: stretch; }
+#overlay.full { padding: 0; background: var(--sea); display: block; }
 .start {
   width: 100%;
   min-height: 100%;
@@ -334,3 +334,22 @@ button.buy .cost { font-size: 17px; font-weight: 700; font-variant-numeric: tabu
 /* Text links in cards */
 .card .link { color: var(--accent); font-weight: 700; text-underline-offset: 3px; }
 .card .link.small { display: inline-block; font-size: 14px; min-height: 44px; line-height: 44px; }
+
+/* ---------- full-screen pages (How to play) */
+.page { width: 100%; min-height: 100%; background: var(--panel); color: var(--ink); }
+.page-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: calc(8px + var(--safe-t)) 8px 8px 18px;
+  background: var(--panel);
+  border-bottom: 1px solid #d6d0c0;
+}
+.page-head h2 { margin: 0; font-size: 20px; }
+.page-head .close-x { font-size: 22px; color: var(--ink); background: none; }
+.page-body { padding: 8px 18px calc(24px + var(--safe-b)); max-width: 640px; margin: 0 auto; }
+.page-body ul { padding-left: 20px; }
