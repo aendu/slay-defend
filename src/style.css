@@ -129,7 +129,7 @@ button.primary { background: var(--accent); color: #fff; }
   padding: 8px 10px 0;
   background: var(--panel);
 }
-#panel { border-top: 1px solid #d6d0c0; }
+#panel { border-top: 1px solid #d6d0c0; grid-template-columns: 1fr 1fr 1fr; }
 #actionbar { padding-bottom: calc(8px + var(--safe-b)); }
 #panel button, #actionbar button { height: 48px; padding: 0 8px; }
 #panel button.holding { background: #f2c94c; }

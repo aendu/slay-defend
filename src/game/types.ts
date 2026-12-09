@@ -6,6 +6,8 @@ export interface Tile {
   owner: number;
   /** Unit strength 0 (none) .. 4 (knight). */
   unit: number;
+  /** Special unit type; absent for the normal units (peasant .. knight). `unit` then holds its defence. */
+  special?: Special;
   /** Unit has used its action (attack / chop) this turn. */
   acted: boolean;
   feature: Feature;
@@ -28,12 +30,35 @@ export interface Player {
 
 export type Building = 'hut' | 'tower' | 'castle';
 
+/** Units that are bought as they are and never merge. */
+export type Special = 'scout' | 'guard' | 'raider';
+
+export interface SpecialStats {
+  name: string;
+  cost: number;
+  wage: number;
+  /** Strength it attacks with; 0 = can't attack. */
+  attack: number;
+  defence: number;
+  /** Tiles it may move per turn. */
+  range: number;
+}
+
+export const SPECIAL_ORDER: Special[] = ['scout', 'guard', 'raider'];
+export const SPECIALS: Record<Special, SpecialStats> = {
+  scout: { name: 'Scout', cost: 15, wage: 3, attack: 1, defence: 1, range: 8 },
+  guard: { name: 'Guard', cost: 20, wage: 6, attack: 0, defence: 3, range: 4 },
+  raider: { name: 'Raider', cost: 40, wage: 20, attack: 4, defence: 1, range: 4 },
+};
+
 /** A bought unit or building that has not been placed yet. */
 export interface Hand {
   cap: number;
   kind: 'unit' | Building;
   strength: number;
-  /** What was paid for a building (refunded if cancelled). */
+  /** Set when the hand holds a special unit. */
+  special?: Special;
+  /** What was paid for a building or special unit (refunded if cancelled). */
   cost?: number;
 }
 
@@ -55,6 +80,7 @@ export type Action =
   | { t: 'move'; from: number; to: number }
   | { t: 'buyUnit'; cap: number }
   | { t: 'build'; cap: number; kind: Building }
+  | { t: 'hire'; cap: number; kind: Special }
   | { t: 'place'; to: number }
   | { t: 'cancelHand' }
   | { t: 'endTurn' };

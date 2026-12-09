@@ -2,11 +2,11 @@ import { nextAction } from './game/ai';
 import { boardSize, hexCenter } from './game/hex';
 import { DEFAULT_OPTIONS, GameOptions, MapSize, MAX_REGIONS, newGame, OrRandom } from './game/mapgen';
 import {
-  allTerritories, apply, buildCost, defence, handTargets, idleUnits, income, isLegal, targetsFrom, territoryOf, upkeep,
+  allTerritories, apply, buildCost, defence, handTargets, handWage, idleUnits, income, isLegal, targetsFrom, territoryOf, upkeep,
 } from './game/rules';
 import {
   Action, AiLevel, Building, CASTLE_COST, CASTLE_DEFENCE, GameState, HUT_BASE_COST, HUT_COST_STEP, HUT_INCOME, MOVE_RANGE, PEASANT_COST, TargetKind, TOWER_COST, TOWER_DEFENCE, TREE_BONUS,
-  UNIT_NAMES, WAGES,
+  Special, SPECIAL_ORDER, SPECIALS, UNIT_NAMES,
 } from './game/types';
 import { appIconSvg, iconSvg, renderBoard, S } from './ui/render';
 import { defaultTribes, loadSettings, saveSettings, Settings } from './ui/settings';
@@ -117,7 +117,7 @@ function territoryStats(): { money: number; net: number; income: number; wages: 
   const cap = terr.find((i) => g.tiles[i].feature === 'capital');
   if (cap === undefined) return null;
   const inc = income(g, terr);
-  const wages = upkeep(g, terr) + (g.hand?.kind === 'unit' ? WAGES[g.hand.strength] : 0);
+  const wages = upkeep(g, terr) + (g.hand?.kind === 'unit' ? handWage(g.hand) : 0);
   return { money: g.tiles[cap].money, net: inc - wages, income: inc, wages };
 }
 
@@ -127,28 +127,54 @@ function renderPanel() {
   const cap = terr.find((i) => g.tiles[i].feature === 'capital');
   const h = g.hand;
   // Each button shows what a tap on the map places: the held unit or building (a peasant when nothing is held).
-  const heldStrength = h?.kind === 'unit' ? h.strength : 1;
+  const heldStrength = h?.kind === 'unit' && !h.special ? h.strength : 1;
   const unitCost = heldStrength * PEASANT_COST;
   const build = cap === undefined
     ? { kind: 'hut' as const, cost: HUT_BASE_COST, action: null, holding: false }
     : buildingButton(g, cap);
+  const special = cap === undefined
+    ? { kind: 'scout' as const, action: null, holding: false }
+    : specialButton(g, cap);
   panel.innerHTML = `
-    <button id="buy-unit" class="buy ${h?.kind === 'unit' ? 'holding' : ''}" aria-label="${UNIT_NAMES[heldStrength]} ${unitCost}">
+    <button id="buy-unit" class="buy ${h?.kind === 'unit' && !h.special ? 'holding' : ''}" aria-label="${UNIT_NAMES[heldStrength]} ${unitCost}">
       ${iconSvg('unit', heldStrength)}<span class="cost">${unitCost}</span></button>
     <button id="buy-building" class="buy ${build.holding ? 'holding' : ''}" aria-label="${build.kind} ${build.cost}">
-      ${iconSvg(build.kind)}<span class="cost">${build.cost}</span></button>`;
+      ${iconSvg(build.kind)}<span class="cost">${build.cost}</span></button>
+    <button id="buy-special" class="buy ${special.holding ? 'holding' : ''}" aria-label="${SPECIALS[special.kind].name} ${SPECIALS[special.kind].cost}">
+      ${iconSvg('unit', 1, special.kind)}<span class="cost">${SPECIALS[special.kind].cost}</span></button>`;
   const bu = $('buy-unit') as HTMLButtonElement;
   const bb = $('buy-building') as HTMLButtonElement;
-  if (cap === undefined || !build.action) {
-    bu.disabled = bb.disabled = true;
+  const bs = $('buy-special') as HTMLButtonElement;
+  if (cap === undefined || !build.action || !special.action) {
+    bu.disabled = bb.disabled = bs.disabled = true;
     return;
   }
+  const specialAction = special.action;
+  bs.disabled = !isLegal(g, specialAction);
+  bs.onclick = () => dispatch(specialAction);
   const unitAction: Action = { t: 'buyUnit', cap };
   const buildAction = build.action;
   bu.disabled = !isLegal(g, unitAction);
   bu.onclick = () => dispatch(unitAction);
   bb.disabled = !isLegal(g, buildAction);
   bb.onclick = () => dispatch(buildAction);
+}
+
+/**
+ * One button for the special units, like the building button: nothing held, it hires the
+ * first affordable of scout → guard → raider; holding one, it shows it and tapping swaps
+ * to the next affordable one.
+ */
+function specialButton(g: GameState, cap: number): { kind: Special; action: Action; holding: boolean } {
+  const act = (kind: Special): Action => ({ t: 'hire', cap, kind });
+  const held = g.hand?.cap === cap ? g.hand.special : undefined;
+  if (held) {
+    const at = SPECIAL_ORDER.indexOf(held);
+    const next = [1, 2].map((d) => SPECIAL_ORDER[(at + d) % 3]).find((k) => isLegal(g, act(k)));
+    return { kind: held, action: act(next ?? held), holding: true };
+  }
+  const first = SPECIAL_ORDER.find((k) => isLegal(g, act(k))) ?? 'scout';
+  return { kind: first, action: act(first), holding: false };
 }
 
 const BUILD_ORDER: Building[] = ['hut', 'tower', 'castle'];
@@ -314,7 +340,7 @@ function longPress(x: number, y: number) {
   const i = tileAt(x, y);
   if (i === null || !game) return;
   const t = game.tiles[i];
-  const what = t.unit ? UNIT_NAMES[t.unit] + (t.acted ? ' (done)' : '')
+  const what = t.unit ? (t.special ? SPECIALS[t.special].name : UNIT_NAMES[t.unit]) + (t.acted ? ' (done)' : '')
     : t.feature ? t.feature[0].toUpperCase() + t.feature.slice(1) : 'Empty';
   const extra = t.feature === 'capital' && t.owner === game.current ? ` · 💰 ${t.money}` : '';
   toast(`${ownerName(t.owner)}: ${what}${extra} · Defence ${defence(game, i)}`, 2500);
@@ -692,6 +718,7 @@ function showRules(back: () => void) {
         <li>Tap a territory, then <b>Peasant</b> to buy one and tap a tile to place it. Tap Peasant again while holding to upgrade.</li>
         <li>The building button cycles <b>hut → tower → castle</b>: tap it to buy, tap again to swap. A <b>hut</b> gives +${HUT_INCOME} income per round but no defence. Huts must be built next to your capital or another hut. The first hut in a territory costs ${HUT_BASE_COST}, each one already there adds ${HUT_COST_STEP}.</li>
         <li>Drop units onto each other to <b>merge</b> them into stronger ones.</li>
+        <li>The third button hires a <b>special unit</b>: tap again to cycle <b>scout → guard → raider</b>. Special units never merge. A <b>scout</b> moves ${SPECIALS.scout.range} tiles. A <b>guard</b> defends at ${SPECIALS.guard.defence} but can't attack. A <b>raider</b> attacks at ${SPECIALS.raider.attack} but defends only at ${SPECIALS.raider.defence}.</li>
         <li>Tap a unit, then a tile with a <b>red dot</b> to attack. A tile is defended by the strongest unit, tower, castle or capital on it or next to it (same territory). You need to be <b>stronger</b> to take it.</li>
         <li>Each unit moves <b>once per turn</b>, up to <b>${MOVE_RANGE} tiles</b> through its own territory. Attacking or chopping a tree counts as that move. Merging does not: two unmoved units merge into one that can still move, but merging into a unit that already moved gives a unit that is done. Newly bought units are placed anywhere in the territory and can still move. Chopping a tree earns the territory <b>+${TREE_BONUS} coins</b>.</li>
         <li>Trees spread: pines inland (next to 2+ pines), palms along the coast. Units who die leave graves that grow into trees.</li>
@@ -703,6 +730,9 @@ function showRules(back: () => void) {
         <tr><td>${iconSvg('unit', 2)} Militia</td><td>2</td><td>6</td></tr>
         <tr><td>${iconSvg('unit', 3)} Swordsman</td><td>3</td><td>18</td></tr>
         <tr><td>${iconSvg('unit', 4)} Knight</td><td>4</td><td>54</td></tr>
+        <tr><td>${iconSvg('unit', 1, 'scout')} Scout (${SPECIALS.scout.cost})</td><td>${SPECIALS.scout.attack || '–'} / ${SPECIALS.scout.defence}</td><td>${SPECIALS.scout.wage}</td></tr>
+        <tr><td>${iconSvg('unit', 1, 'guard')} Guard (${SPECIALS.guard.cost})</td><td>${SPECIALS.guard.attack || '–'} / ${SPECIALS.guard.defence}</td><td>${SPECIALS.guard.wage}</td></tr>
+        <tr><td>${iconSvg('unit', 1, 'raider')} Raider (${SPECIALS.raider.cost})</td><td>${SPECIALS.raider.attack || '–'} / ${SPECIALS.raider.defence}</td><td>${SPECIALS.raider.wage}</td></tr>
         <tr><td>${iconSvg('tower')} Tower (${TOWER_COST})</td><td>${TOWER_DEFENCE}</td><td>0</td></tr>
         <tr><td>${iconSvg('castle')} Castle (${CASTLE_COST})</td><td>${CASTLE_DEFENCE}</td><td>0</td></tr>
         <tr><td>${iconSvg('hut')} Hut (${HUT_BASE_COST}+)</td><td>0</td><td>+${HUT_INCOME}</td></tr>

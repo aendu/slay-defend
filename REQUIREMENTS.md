@@ -90,6 +90,11 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 - **[Must]** Buy a peasant (10), a tower (15, defence 2) or a castle (32, defence 3). Buildings have no upkeep.
 - **[Must]** One building button cycles hut → tower → castle (skipping ones you can't afford); it shows the held building.
 - **[Must]** The unit button shows the held unit (a peasant when nothing is held) and its total cost; each further tap upgrades the held unit by one level (+10).
+- **[Experiment]** Special units, hired from a third button that cycles scout → guard → raider (like the building button). They are bought as they are and never merge.
+  - *Scout* (15, wage 3): attack 1, defence 1, moves 8 tiles.
+  - *Guard* (20, wage 6): defence 3, can't attack.
+  - *Raider* (40, wage 20): attack 4, defence 1.
+  - AI: Normal and Hard hire a raider to break a strength-3 defence around a capital, castle, tower or hut, and a guard when their capital or huts could be taken next turn; Very hard considers all three in its search; Easy hires none.
 - **[Must]** Huts: +4 income per round, no defence, no upkeep. Cost 12 + 2 per existing hut in the territory. Must be placed on an empty tile next to the territory's capital or another of its huts.
 - **[Should]** Show a projected income/upkeep preview before buying or merging ("+12 → −4 next turn").
 

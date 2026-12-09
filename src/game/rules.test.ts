@@ -328,3 +328,71 @@ describe('AI levels', () => {
   }, 300000);
 });
 
+
+describe('special units', () => {
+  /** Player 0 owns the left part (capital at 0,0 with money), player 1 the right column. */
+  function field(money = 100) {
+    const s = board(['000000001', '000000001', '000000001']);
+    s.tiles[idx(s, 0, 0)].feature = 'capital';
+    s.tiles[idx(s, 0, 0)].money = money;
+    s.tiles[idx(s, 8, 0)].feature = 'capital';
+    return s;
+  }
+  const cap = (s: GameState) => idx(s, 0, 0);
+
+  it('hiring pays the price and refunds it on cancel', () => {
+    const s = field(50);
+    const a = apply(s, { t: 'hire', cap: cap(s), kind: 'raider' });
+    expect(a.tiles[cap(s)].money).toBe(10);
+    expect(a.hand).toMatchObject({ kind: 'unit', special: 'raider' });
+    expect(apply(a, { t: 'cancelHand' }).tiles[cap(s)].money).toBe(50);
+    expect(apply(field(39), { t: 'hire', cap: cap(s), kind: 'raider' }).hand).toBe(null);
+  });
+
+  it('a scout moves twice as far as a peasant', () => {
+    const s = field();
+    s.tiles[idx(s, 0, 1)].unit = 1;
+    s.tiles[idx(s, 0, 1)].special = 'scout';
+    s.tiles[idx(s, 0, 2)].unit = 1;
+    const far = idx(s, 7, 1);
+    expect(targetsFrom(s, idx(s, 0, 1)).get(far)).toBe('move');
+    expect(targetsFrom(s, idx(s, 0, 2)).has(idx(s, 7, 2))).toBe(false);
+    const moved = apply(s, { t: 'move', from: idx(s, 0, 1), to: far });
+    expect(moved.tiles[far].special).toBe('scout');
+    expect(moved.tiles[idx(s, 0, 1)].special).toBeUndefined();
+  });
+
+  it('a guard defends at 3 but never attacks', () => {
+    const s = field();
+    const g = idx(s, 7, 1);
+    s.tiles[g].unit = 3;
+    s.tiles[g].special = 'guard';
+    expect([...targetsFrom(s, g).values()]).not.toContain('attack');
+    expect(defence(s, idx(s, 7, 0))).toBe(3);
+  });
+
+  it('a raider attacks at 4 but defends at 1', () => {
+    const s = field();
+    const r = idx(s, 7, 1);
+    s.tiles[r].unit = 1;
+    s.tiles[r].special = 'raider';
+    s.tiles[idx(s, 8, 1)].unit = 3; // a swordsman
+    expect(targetsFrom(s, r).get(idx(s, 8, 1))).toBe('attack');
+    expect(defence(s, r)).toBe(1);
+  });
+
+  it('special units never merge, and pay their own wage', () => {
+    const s = field();
+    s.tiles[idx(s, 1, 1)].unit = 1;
+    s.tiles[idx(s, 1, 1)].special = 'scout';
+    s.tiles[idx(s, 2, 1)].unit = 1;
+    expect(targetsFrom(s, idx(s, 1, 1)).has(idx(s, 2, 1))).toBe(false);
+    expect(targetsFrom(s, idx(s, 2, 1)).has(idx(s, 1, 1))).toBe(false);
+    s.current = 1;
+    const before = s.tiles[cap(s)].money;
+    s.current = 0;
+    startTurn(s);
+    const terr = allTerritories(s, 0)[0].tiles;
+    expect(s.tiles[cap(s)].money - before).toBe(income(s, terr) - 3 - 2);
+  });
+});
