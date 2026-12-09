@@ -34,17 +34,50 @@ function patternDefs(colors: string[], on: boolean): string {
     `<rect width="8" height="8" fill="${c}"/>${on ? marks[p] ?? '' : ''}</pattern>`).join('');
 }
 
-/** Unit: dark disc with 1–4 pips for its strength. */
+// --- Units: small villagers drawn like the huts and castles ---
+const INK = '#1b2631';
+const UNIT_SKIN = '#f1c79b';
+/** Coat colour per strength: peasant, pitchfork, swordsman, knight. */
+const UNIT_COAT = ['', '#fff8e6', '#c9a86a', '#8fb0c8', '#c9d1d6'];
+const UNIT_ST = `stroke="${INK}" stroke-width="1.5" stroke-linejoin="round"`;
+const stroke = (d: string, c: string, w: number) =>
+  `<path d="${d}" stroke="${c}" stroke-width="${w}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
+/** A coloured stroke with a dark outline around it. */
+const outlined = (d: string, c: string, w: number, ow = 1.4) => stroke(d, INK, w + ow * 2) + stroke(d, c, w);
+const robe = (x: number) => `M${x - 5.5},10 L${x - 4.5},1.5 Q${x},-2.5 ${x + 4.5},1.5 L${x + 5.5},10 Z`;
+const helmet = (x: number, y: number) => `<path d="M${x - 3.9},${y} A3.9,3.9 0 0 1 ${x + 3.9},${y} Z" fill="#9aa5ad" ${UNIT_ST}/>`;
+/** Heugabel held upright at x. */
+const PITCHFORK = (x: number) =>
+  outlined(`M${x},10 V-7`, '#a0703c', 1.5) +
+  outlined(`M${x - 3},-12 V-8.6 Q${x - 3},-7 ${x},-7 Q${x + 3},-7 ${x + 3},-8.6 V-12 M${x},-7 V-12`, '#d9dee2', 1.1);
+/** Sword held upright, point at y=-12. */
+const SWORD = (x: number) =>
+  outlined(`M${x},3 V-12`, '#e6ecef', 1.8) + outlined(`M${x - 3},3 H${x + 3}`, '#c9a43a', 1.4) + outlined(`M${x},4 V6.2`, '#6b4423', 1.6);
+const HORSE =
+  'M-11,0 Q-11,-3 -7,-3 H3 L6.5,-8.5 Q8,-10 9.6,-9 L12,-5.6 Q12.4,-4.2 11,-4 L8.6,-4.4 L7,0 L7.6,10 H4 L2.6,4 H-4.6 L-6,10 H-9.6 L-9,4 Q-11,3 -11,0 Z';
+
+/** Unit glyph for strength 1–4: peasant, pitchfork, swordsman, knight on a horse. */
 function unitGlyph(strength: number): string {
-  const pip: Record<number, [number, number][]> = {
-    1: [[0, 0]],
-    2: [[-4, 0], [4, 0]],
-    3: [[0, -4], [-4, 3], [4, 3]],
-    4: [[-4, -4], [4, -4], [-4, 4], [4, 4]],
-  };
-  const rim = ['', '#fff', '#fff', '#f2c94c', '#f2c94c'][strength];
-  return `<circle r="10" fill="#1b2631" stroke="${rim}" stroke-width="2"/>` +
-    pip[strength].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.3" fill="#fff"/>`).join('');
+  const coat = UNIT_COAT[strength];
+  if (strength === 4) {
+    const knight =
+      `<path d="${HORSE}" fill="#8a5a30" ${UNIT_ST}/><circle cx="9.4" cy="-7" r=".8" fill="${INK}"/>` +
+      outlined('M-2.6,-4 L-0.8,0.6 L-2.4,3.6', '#4a525a', 2, 1.3) + // leg
+      `<path d="M-6.2,-3 L-5.2,-8.4 Q-2.8,-10.4 -0.4,-8.4 L0.6,-3 Z" fill="${coat}" ${UNIT_ST}/>` +
+      outlined('M-1.4,-7.2 L3.4,-4.6', coat, 1.8, 1.3) + // arm
+      stroke('M3.4,-4.6 L7.4,-6.4', INK, 0.8) + // reins
+      `<circle cx="-2.8" cy="-11.6" r="2.8" fill="${UNIT_SKIN}" ${UNIT_ST}/>` + helmet(-2.8, -12) +
+      '<path d="M-5.6,-14.2 Q-3.6,-17 -1,-16" stroke="#c0392b" stroke-width="1.6" fill="none" stroke-linecap="round"/>';
+    return `<g transform="translate(0 1.6) scale(.95)">${knight}</g>`;
+  }
+  const x = strength === 1 ? 0 : -2;
+  let g = `<path d="${robe(x)}" fill="${coat}" ${UNIT_ST}/>` +
+    `<path d="M${x - 1.5},10 V6 M${x + 1.5},10 V6" stroke="${INK}" stroke-width="1" opacity=".5"/>` +
+    `<circle cx="${x}" cy="-6.2" r="3.6" fill="${UNIT_SKIN}" ${UNIT_ST}/>`;
+  if (strength === 1) g += `<path d="M${x - 3.6},-6.8 Q${x},-12 ${x + 3.6},-6.8 Z" fill="#7a4a28" ${UNIT_ST}/>`; // hair
+  if (strength === 2) g += `<path d="M${x - 5.5},-7 H${x + 5.5} M${x - 3.2},-7 Q${x},-12 ${x + 3.2},-7" fill="#e0b85a" ${UNIT_ST}/>` + PITCHFORK(6); // straw hat
+  if (strength === 3) g += helmet(x, -6.6) + SWORD(6);
+  return g;
 }
 
 const CAPITAL =
@@ -101,7 +134,7 @@ export function appIconSvg(rounded = true, size?: number): string {
 /** Stand-alone SVG icon of a unit or building, for buttons. */
 export function iconSvg(kind: 'unit' | 'tower' | 'castle' | 'hut', strength = 1): string {
   const body = kind === 'unit' ? unitGlyph(strength) : kind === 'tower' ? TOWER : kind === 'castle' ? CASTLE : HUT;
-  return `<svg class="icon" viewBox="-13 -13 26 26" aria-hidden="true">${body}</svg>`;
+  return `<svg class="icon" viewBox="-14 -14.5 28 28" aria-hidden="true">${body}</svg>`;
 }
 
 export function renderBoard(s: GameState, v: View): string {

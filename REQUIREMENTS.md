@@ -153,7 +153,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 ## 5. Visual design (MVP placeholder)
 
 - Flat hexes in 6 distinct player colours, thin borders between territories.
-- Units: simple self-made glyphs (e.g. a circle with 1–4 pips or bars for the tier), not the original Slay sprites.
+- Units: self-made villager figures drawn in the style of the huts and castles (design in design/units.html): 1 a plain peasant, 2 a figure with a pitchfork (Heugabel) and straw hat, 3 a figure with a helmet and sword, 4 a rider with a helmet and red plume on a brown horse. Not the original Slay sprites.
 - Capital: small house shape with a coin count. Castle: a simple tower shape.
 - Trees: two simple shapes (triangle = pine, a "starburst" = palm). Grave: small cross or slab.
 - A proper visual design will be worked out together later.
