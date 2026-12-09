@@ -29,6 +29,8 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 | 15 | AI levels | Easy / Normal / Hard / Very hard, chosen per tribe on the setup screen. |
 | 16 | Setup screen | "How to play" removed from setup (still in the in-game menu). Visual settings behind a ⚙ gear (top right). New "Game settings" button. |
 | 17 | Game settings | Map size small/medium/large/huge (default medium); tree density 0–80% (15%); start money 0–30 per region (10); starting regions per tribe 0–max (3; max small 4, medium 6, large 8, huge 10; 0 = scattered); unclaimed land 0–75% or random (20%). Saved on the device. |
+| 18 | Start screen | Full-screen layout: blue hero with the castle app icon, title and ⚙; a light sheet below with players, New game and Game settings. |
+| 19 | About & install | Tapping the app icon opens About: short description, "Read the rules" link, "Install as app" (browser install prompt, or Add-to-Home-Screen instructions on iPhone), Close, and "Made with love by Kramer Künstler". The site has a web manifest, home-screen icons and an offline service worker. |
 | 8 | Defaults | 6 players total, 1 human + 5 AI, medium map. Adjustable in setup. *(proposed, not yet confirmed)* |
 
 ---
@@ -139,7 +141,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 - **[Must]** Bottom action bar within thumb reach: Undo · Territory info · End Turn.
 - **[Must]** No hover-only information; long-press shows a tile tooltip.
 - **[Must]** Prevent accidental browser gestures (pull-to-refresh, double-tap zoom) on the board.
-- **[Should]** Installable as a PWA, works offline.
+- **[Must]** Installable as a home-screen app (web manifest, icons), works offline (service worker).
 - **[Should]** Haptic feedback (`navigator.vibrate`) on capture, where supported.
 - **[Must]** Optional tile patterns (Settings, default off) so tribes can be told apart without colour.
 - **[Must]** Settings: toggle patterns; rename and recolour the 6 tribes.

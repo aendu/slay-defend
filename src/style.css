@@ -256,3 +256,61 @@ button.buy .cost { font-size: 17px; font-weight: 700; font-variant-numeric: tabu
 .slider input[type=range] { grid-column: 1 / -1; width: 100%; height: 32px; accent-color: var(--accent); }
 .seg button { padding: 0 6px; }
 .hint { color: var(--muted); font-size: 13px; }
+
+/* ---------- full-screen start screen */
+#overlay.full { padding: 0; background: var(--sea); align-items: stretch; }
+.start {
+  width: 100%;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  color: #fff;
+  background:
+    radial-gradient(120% 60% at 50% 0%, #2f7aa6 0%, transparent 70%),
+    var(--sea);
+}
+.start-hero {
+  position: relative;
+  text-align: center;
+  padding: calc(28px + var(--safe-t)) 20px 22px;
+}
+.start-hero .gear { position: absolute; top: calc(8px + var(--safe-t)); right: 8px; color: #fff; font-size: 26px; background: none; }
+.start-hero h1 { margin: 12px 0 2px; font-size: 26px; letter-spacing: 0.2px; }
+.start-hero .sub { color: #cfe0ec; font-size: 15px; }
+.app-icon-btn {
+  padding: 0;
+  background: none;
+  width: 104px;
+  height: 104px;
+  border-radius: 24px;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35), 0 10px 28px rgba(0, 0, 0, 0.4);
+  transition: transform 0.12s;
+}
+.app-icon-btn:active { transform: scale(0.94); }
+.app-icon-btn .app-icon { width: 100%; height: 100%; display: block; }
+.start-sheet {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: 22px 22px 0 0;
+  padding: 18px 18px calc(16px + var(--safe-b));
+  width: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+}
+.start-sheet .label { margin-top: 4px; }
+.start-sheet .label .hint { font-weight: 400; }
+.start-sheet .wide { width: 100%; margin-bottom: 10px; }
+.start-sheet .seats { margin-top: 4px; }
+.start-actions { margin-top: auto; padding-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+
+/* ---------- about dialog */
+.about { text-align: center; }
+.about .app-icon { width: 88px; height: 88px; display: block; margin: 4px auto 10px; border-radius: 20px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25); }
+.about h2 { margin-bottom: 6px; }
+.about p { color: var(--ink); }
+.about .link { display: inline-block; margin: 8px 0 4px; color: var(--accent); font-weight: 700; text-underline-offset: 3px; min-height: 44px; line-height: 44px; }
+.about #install-help { margin: 4px 0; line-height: 1.4; }
+.about .made { margin-top: 16px; color: var(--muted); font-size: 13px; }

@@ -79,6 +79,25 @@ const PALM = '<path d="M0,10 Q2,1 0,-4" stroke="#3a2412" stroke-width="4.4" fill
 const GRAVE = '<path d="M-5,8 V-3 A5,5 0 0 1 5,-3 V8 Z" fill="#9aa1a8" stroke="#3b4148" stroke-width="1.4"/>' +
   '<path d="M0,-3 V5 M-2.5,0 H2.5" stroke="#3b4148" stroke-width="1.4"/>';
 
+/**
+ * The app icon: a castle on an amber hex in the sea. `rounded` gives the rounded-square
+ * look for the start screen; the home-screen PNGs are made square and the phone rounds them.
+ */
+export function appIconSvg(rounded = true, size?: number): string {
+  const hex = [0, 1, 2, 3, 4, 5]
+    .map((k) => {
+      const a = (Math.PI / 3) * k - Math.PI / 2;
+      return `${(50 + 37 * Math.cos(a)).toFixed(2)},${(51 + 37 * Math.sin(a)).toFixed(2)}`;
+    })
+    .join(' ');
+  const dim = size ? ` width="${size}" height="${size}"` : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"${dim} class="app-icon" aria-hidden="true">` +
+    '<defs><linearGradient id="app-sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f9fcf"/><stop offset="1" stop-color="#1d4e6e"/></linearGradient></defs>' +
+    `<rect width="100" height="100" rx="${rounded ? 22 : 0}" fill="url(#app-sea)"/>` +
+    `<polygon points="${hex}" fill="#f0a030" stroke="#0f1b26" stroke-width="2.4" stroke-linejoin="round"/>` +
+    `<g transform="translate(50 54.5) scale(2.05)">${CASTLE}</g></svg>`;
+}
+
 /** Stand-alone SVG icon of a unit or building, for buttons. */
 export function iconSvg(kind: 'unit' | 'tower' | 'castle' | 'hut', strength = 1): string {
   const body = kind === 'unit' ? unitGlyph(strength) : kind === 'tower' ? TOWER : kind === 'castle' ? CASTLE : HUT;

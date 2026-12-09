@@ -1,6 +1,6 @@
 // Turns the Vite build in dist/ into one self-contained HTML file: dist/slay-defend.html (also copied to docs/index.html for GitHub Pages).
 // The JS and CSS are inlined, so the file runs offline when opened on a phone.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const dist = 'dist';
@@ -20,4 +20,6 @@ writeFileSync(join(dist, 'slay-defend.html'), html);
 // docs/index.html is what GitHub Pages serves.
 mkdirSync('docs', { recursive: true });
 writeFileSync(join('docs', 'index.html'), html);
+// Files from public/ (manifest, icons, service worker) make the page installable as an app.
+for (const f of readdirSync('public')) copyFileSync(join(dist, f), join('docs', f));
 console.log(`dist/slay-defend.html and docs/index.html (${(html.length / 1024).toFixed(1)} kB)`);

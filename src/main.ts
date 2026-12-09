@@ -8,7 +8,7 @@ import {
   Action, AiLevel, Building, CASTLE_COST, CASTLE_DEFENCE, GameState, HUT_BASE_COST, HUT_COST_STEP, HUT_INCOME, MOVE_RANGE, PEASANT_COST, TargetKind, TOWER_COST, TOWER_DEFENCE, TREE_BONUS,
   UNIT_NAMES, WAGES,
 } from './game/types';
-import { iconSvg, renderBoard, S } from './ui/render';
+import { appIconSvg, iconSvg, renderBoard, S } from './ui/render';
 import { defaultTribes, loadSettings, saveSettings, Settings } from './ui/settings';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -492,7 +492,15 @@ function aiSpeed() {
 // ------------------------------------------------------------------ overlays
 
 function showOverlay(html: string) {
+  overlay.classList.remove('full');
   overlay.innerHTML = `<div class="card">${html}</div>`;
+  overlay.hidden = false;
+}
+
+/** A screen that fills the whole display instead of a centred card. */
+function showFullScreen(html: string) {
+  overlay.classList.add('full');
+  overlay.innerHTML = html;
   overlay.hidden = false;
 }
 const hideOverlay = () => (overlay.hidden = true);
@@ -510,18 +518,26 @@ function showSetup() {
       <span class="name">${esc(settings.tribes[p].name)}</span>
       <button data-seat="${p}" class="${k === 'human' || k === 'off' ? k : `ai ${k}`}">${SEAT_LABEL[k]}</button>
     </div>`).join('');
-  showOverlay(`
-    <button id="gear" class="gear icon-btn" aria-label="Settings">⚙</button>
-    <h1>Project Slay + Defend</h1>
-    <div class="sub">Conquer the island, hex by hex.</div>
-    ${saved ? '<button id="continue" class="primary" style="width:100%">Continue game</button>' : ''}
-    <div class="label">Players <span class="hint" style="font-weight:400;color:var(--muted)">— tap to switch Human / AI level</span></div>
-    ${seats}
-    <div class="stack">
-      <button id="start" class="primary">New game</button>
-      <button id="game-settings">Game settings</button>
-      <div class="hint center">${optionsSummary()}</div>
+  showFullScreen(`
+    <div class="start">
+      <header class="start-hero">
+        <button id="gear" class="gear icon-btn" aria-label="Settings">⚙</button>
+        <button id="app-icon" class="app-icon-btn" aria-label="About">${appIconSvg()}</button>
+        <h1>Project Slay + Defend</h1>
+        <div class="sub">Conquer the island, hex by hex.</div>
+      </header>
+      <section class="start-sheet">
+        ${saved ? '<button id="continue" class="primary wide">Continue game</button>' : ''}
+        <div class="label">Players <span class="hint">— tap to switch Human / AI level</span></div>
+        <div class="seats">${seats}</div>
+        <div class="start-actions">
+          <button id="start" class="primary">New game</button>
+          <button id="game-settings">Game settings</button>
+          <div class="hint center">${optionsSummary()}</div>
+        </div>
+      </section>
     </div>`);
+  $('app-icon').onclick = () => showAbout(showSetup);
   $('gear').onclick = () => showSettings(showSetup);
   $('game-settings').onclick = showGameSettings;
   overlay.querySelectorAll<HTMLButtonElement>('[data-seat]').forEach((b) => (b.onclick = () => {
@@ -631,6 +647,63 @@ function showGameSettings() {
     showGameSettings();
   };
   $('gs-done').onclick = showSetup;
+}
+
+// ------------------------------------------------------------------ about + install
+
+/** Chrome/Edge/Android hand us this event when the page can be installed. */
+interface InstallPrompt extends Event {
+  prompt(): Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+let installPrompt: InstallPrompt | null = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e as InstallPrompt;
+});
+window.addEventListener('appinstalled', () => (installPrompt = null));
+
+const isStandalone = () =>
+  matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
+const isIos = () => !/android/i.test(navigator.userAgent)
+  && (/iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+
+function showAbout(back: () => void) {
+  const installed = isStandalone();
+  showOverlay(`
+    <div class="about">
+      ${appIconSvg()}
+      <h2>Project Slay + Defend</h2>
+      <p>A small strategy game for your phone: grow your territory, pay your army and take the whole island.</p>
+      <a href="#" id="about-rules" class="link">Read the rules</a>
+      <div id="install-help" class="hint" hidden></div>
+      <div class="stack">
+        <button id="install" class="primary" ${installed ? 'disabled' : ''}>${installed ? 'Installed on this device' : 'Install as app'}</button>
+        <button id="about-close">Close</button>
+      </div>
+      <p class="made">Made with love by Kramer Künstler</p>
+    </div>`);
+  $('about-rules').onclick = (e) => {
+    e.preventDefault();
+    showRules(() => showAbout(back));
+  };
+  $('about-close').onclick = back;
+  $('install').onclick = async () => {
+    const help = $('install-help');
+    if (installPrompt) {
+      const p = installPrompt;
+      installPrompt = null;
+      await p.prompt();
+      const { outcome } = await p.userChoice;
+      if (outcome === 'accepted') return showAbout(back);
+      installPrompt = p;
+      return;
+    }
+    help.hidden = false;
+    help.innerHTML = isIos()
+      ? 'In Safari, tap <b>Share</b> and then <b>Add to Home Screen</b>.'
+      : 'Open your browser menu <b>⋮</b> and choose <b>Install app</b> or <b>Add to Home screen</b>.';
+  };
 }
 
 function showRules(back: () => void) {
@@ -827,5 +900,10 @@ window.addEventListener('resize', () => {
 });
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
+
+// Offline support and installability, only on the published site.
+if (import.meta.env.PROD && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
 
 showSetup();
