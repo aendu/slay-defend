@@ -93,7 +93,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 - **[Must]** Two buy buttons, *Units* and *Buildings*. Each opens a small menu that lists every option with its price and a short description (units: strength and wage; specials below a divider); unaffordable ones are greyed out. Picking one puts it in hand; the button then shows the held item and its price, and opening the menu again swaps it. A tap on the map closes an open menu.
 - **[Experiment]** Special units, bought from the lower part of the Units menu. They are bought as they are and never merge.
   - *Scout* (15, wage 3): attack 1, defence 1, moves 8 tiles.
-  - *Guard* (20, wage 6): defence 3, can't attack.
+  - *Guard* (24, wage 6): defence 3, can't attack, moves only 2 tiles.
   - *Raider* (40, wage 20): attack 4, defence 1.
   - AI: Normal and Hard hire a raider to break a strength-3 defence around a capital, castle, tower or hut, and a guard when their capital or huts could be taken next turn; Very hard considers all three in its search; Easy hires none.
 - **[Must]** Huts: +4 income per round, no defence, no upkeep. Cost 12 + 2 per existing hut in the territory. Must be placed on an empty tile next to the territory's capital or another of its huts.
