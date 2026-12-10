@@ -93,6 +93,8 @@ export const TOWER_COST = 15;
 export const CASTLE_COST = 32;
 /** Coins a territory gets when one of its units clears a tree. */
 export const TREE_BONUS = 3;
+/** Chance that a tile where a tree could spread really gets one this turn. */
+export const TREE_GROW_CHANCE = 0.75;
 /** Extra income per hut per round. */
 export const HUT_INCOME = 4;
 /** First hut in a territory costs this; each hut already in it adds HUT_COST_STEP. */

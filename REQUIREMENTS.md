@@ -52,7 +52,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 | Defence | A unit protects its own hex + neighbouring hexes of its territory. Capital defends at 1 |
 | Attack | Only into a hex whose defence is **lower** than the attacker's strength |
 | Actions | Units move freely inside their territory; one attack *or* one tree-chop per turn, then they're done |
-| Trees | Spread every turn, block income; must be chopped |
+| Trees | Spread at the start of the owner's turn with a 75% chance per eligible tile (pines next to 2+ pines, palms on the coast next to a palm; graves always become trees). Block income; must be chopped |
 | Split/merge | Joining territories merges money into the larger capital; losing a capital loses its money |
 | Win | Own the whole island (AI may surrender earlier) |
 

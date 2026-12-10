@@ -2,7 +2,7 @@ import { neighbors, neighborsDir } from './hex';
 import {
   Action, Building, CAPITAL_DEFENCE, CASTLE_COST, CASTLE_DEFENCE, GameState, Hand, HUT_BASE_COST, HUT_COST_STEP,
   HUT_INCOME, MAX_STRENGTH, MOVE_RANGE,
-  PEASANT_COST, Special, SPECIALS, TargetKind, Tile, TOWER_COST, TOWER_DEFENCE, TREE_BONUS, WAGES,
+  PEASANT_COST, Special, SPECIALS, TargetKind, Tile, TOWER_COST, TOWER_DEFENCE, TREE_BONUS, TREE_GROW_CHANCE, WAGES,
 } from './types';
 
 export const nb = (s: GameState, i: number) => neighbors(i, s.w, s.h);
@@ -271,16 +271,26 @@ function killUnits(s: GameState, tiles: number[]) {
   }
 }
 
+/**
+ * A 0..1 roll for tile i this turn, made from the game's seed: the same game always rolls
+ * the same way, so undo and the AI's look-ahead see the same trees.
+ */
+function roll(s: GameState, i: number): number {
+  const x = Math.sin(s.seed * 12.9898 + s.turn * 78.233 + s.current * 37.719 + i * 3.17 + 0.5) * 43758.5453;
+  return x - Math.floor(x);
+}
+
 /** Trees, income, wages and unit reset at the start of the current player's turn. */
 export function startTurn(s: GameState) {
   const p = s.current;
   const mine = s.tiles.map((t, i) => (t.land && t.owner === p ? i : -1)).filter((i) => i >= 0);
 
-  // Trees spread (decided on a snapshot, so new trees don't chain in one turn).
+  // Trees spread (decided on a snapshot, so new trees don't chain in one turn),
+  // each only with TREE_GROW_CHANCE. Graves always turn into trees.
   const grow: [number, 'pine' | 'palm'][] = [];
   for (const i of mine) {
     const t = s.tiles[i];
-    if (t.unit || t.feature !== null) continue;
+    if (t.unit || t.feature !== null || roll(s, i) >= TREE_GROW_CHANCE) continue;
     const ns = nb(s, i).map((n) => s.tiles[n]);
     if (ns.filter((n) => n.feature === 'pine').length >= 2) grow.push([i, 'pine']);
     else if (isCoastal(s, i) && ns.some((n) => n.feature === 'palm')) grow.push([i, 'palm']);

@@ -72,12 +72,20 @@ describe('economy', () => {
     expect(s.tiles[0].money).toBe(0);
   });
 
-  it('grows pines next to two pines', () => {
-    const s = board(['.....', '.000.', '.000.', '.000.', '.....']);
-    s.tiles[idx(s, 1, 1)].feature = 'pine';
-    s.tiles[idx(s, 2, 1)].feature = 'pine';
-    startTurn(s);
-    expect(s.tiles[idx(s, 2, 2)].feature).toBe("pine"); // (2,2) touches (1,1) and (2,1)
+  it('grows pines next to two pines, about 3 times in 4', () => {
+    let grown = 0;
+    for (let seed = 1; seed <= 400; seed++) {
+      const s = board(['.....', '.000.', '.000.', '.000.', '.....']);
+      s.seed = seed;
+      s.tiles[idx(s, 1, 1)].feature = 'pine';
+      s.tiles[idx(s, 2, 1)].feature = 'pine';
+      startTurn(s);
+      const f = s.tiles[idx(s, 2, 2)].feature; // (2,2) touches (1,1) and (2,1)
+      expect(f === 'pine' || f === null).toBe(true);
+      if (f === 'pine') grown++;
+    }
+    expect(grown / 400).toBeGreaterThan(0.68);
+    expect(grown / 400).toBeLessThan(0.82);
   });
 });
 
