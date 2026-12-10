@@ -27,12 +27,13 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 | 11 | Next unit | "Next unit" button removed. |
 | 12 | Huts | Tap the Castle button twice to hold a hut instead. Hut: +4 income per round, no defence. Cost = 12 + 2 × huts already in that territory at the moment of building. Captured huts are destroyed. |
 | 13 | Movement | One move per unit per turn, range 4 tiles. |
-| 14 | Towers & castles | The old 15-coin castle is now the **tower** (defence 2). New **castle**: 32 coins, defence 3, no upkeep. Building button cycles hut → tower → castle; it shows the held building. |
+| 14 | Towers & castles | The old 15-coin castle is now the **tower** (defence 2). New **castle**: 32 coins, defence 3, no upkeep. Bought from the Buildings menu (see decision 20). |
 | 15 | AI levels | Easy / Normal / Hard / Very hard, chosen per tribe on the setup screen. |
 | 16 | Setup screen | "How to play" removed from setup (still in the in-game menu). Visual settings behind a ⚙ gear (top right). New "Game settings" button. |
 | 17 | Game settings | Map size small/medium/large/huge (default medium); tree density 0–80% (15%); start money 0–30 per region (10); starting regions per tribe 0–max (3; max small 4, medium 6, large 8, huge 10; 0 = scattered); unclaimed land 0–75% or random (20%). Saved on the device. |
 | 18 | Start screen | Full-screen layout: blue hero with the castle app icon, title and ⚙; a light sheet below with players, Game settings with a summary of the options, and Start game at the bottom. |
 | 19 | About & install | Tapping the app icon opens About: short description, "Read the rules" link, "Install as app" (browser install prompt, or Add-to-Home-Screen instructions on iPhone), Close, and "Made with love by Kramer Künstler". The site has a web manifest, home-screen icons and an offline service worker. |
+| 20 | Buy menus | Instead of tapping through options, the Units and Buildings buttons each open a small menu to pick from (beta: units 1–4 can be bought outright, specials sit below a divider). |
 | 8 | Defaults | 6 players total, 1 human + 5 AI, medium map. Adjustable in setup. *(proposed, not yet confirmed)* |
 
 ---
@@ -88,9 +89,9 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 - **[Must]** Income +1 per tree-free tile, per territory, at turn start.
 - **[Must]** Upkeep: peasant 2, militia 6, swordsman 18, knight 54, deducted at turn start. If a territory can't pay, it goes bankrupt: all its units die and leave graves.
 - **[Must]** Buy a peasant (10), a tower (15, defence 2) or a castle (32, defence 3). Buildings have no upkeep.
-- **[Must]** One building button cycles hut → tower → castle (skipping ones you can't afford); it shows the held building.
-- **[Must]** The unit button shows the held unit (a peasant when nothing is held) and its total cost; each further tap upgrades the held unit by one level (+10).
-- **[Experiment]** Special units, hired from a third button that cycles scout → guard → raider (like the building button). They are bought as they are and never merge.
+- **[Must]** Buildings are bought from the Buildings menu; the button shows the held building.
+- **[Must]** Two buy buttons, *Units* and *Buildings*. Each opens a small menu that lists every option with its price and a short description (units: strength and wage; specials below a divider); unaffordable ones are greyed out. Picking one puts it in hand; the button then shows the held item and its price, and opening the menu again swaps it. A tap on the map closes an open menu.
+- **[Experiment]** Special units, bought from the lower part of the Units menu. They are bought as they are and never merge.
   - *Scout* (15, wage 3): attack 1, defence 1, moves 8 tiles.
   - *Guard* (20, wage 6): defence 3, can't attack.
   - *Raider* (40, wage 20): attack 4, defence 1.

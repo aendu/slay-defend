@@ -396,3 +396,17 @@ describe('special units', () => {
     expect(s.tiles[cap(s)].money - before).toBe(income(s, terr) - 3 - 2);
   });
 });
+
+describe('buying a unit outright', () => {
+  it('buys the chosen strength, swapping out what was held', () => {
+    const s = board(['0001', '0001']);
+    s.tiles[0].feature = 'capital';
+    s.tiles[0].money = 35;
+    const a = apply(s, { t: 'buyUnit', cap: 0, strength: 3 });
+    expect(a.hand).toMatchObject({ kind: 'unit', strength: 3 });
+    expect(a.tiles[0].money).toBe(5);
+    const b = apply(a, { t: 'buyUnit', cap: 0, strength: 2 });
+    expect(b.tiles[0].money).toBe(15);
+    expect(apply(s, { t: 'buyUnit', cap: 0, strength: 4 }).hand).toBe(null);
+  });
+});

@@ -129,7 +129,32 @@ button.primary { background: var(--accent); color: #fff; }
   padding: 8px 10px 0;
   background: var(--panel);
 }
-#panel { border-top: 1px solid #d6d0c0; grid-template-columns: 1fr 1fr 1fr; }
+#panel { border-top: 1px solid #d6d0c0; position: relative; }
+#panel button.open { box-shadow: inset 0 0 0 2px var(--ink); }
+button.buy .label { font-size: 16px; font-weight: 700; }
+button.buy .caret { font-size: 12px; opacity: .6; margin-left: -2px; }
+
+/* ---------- buy menu: a small sheet that opens above the Units / Buildings buttons */
+#buy-menu {
+  position: absolute; left: 10px; right: 10px; bottom: calc(100% + 6px); z-index: 20;
+  background: #fff; border-radius: 16px; padding: 6px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .35);
+  max-height: 62vh; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 2px;
+}
+#panel #buy-menu .item {
+  display: flex; align-items: center; gap: 10px; height: auto; min-height: 52px;
+  padding: 4px 10px; background: transparent; text-align: left; border-radius: 10px;
+}
+#panel #buy-menu .item:not(:disabled):active { background: #efe9d8; }
+#panel #buy-menu .item.current { background: #f2c94c; }
+#buy-menu .item:disabled { opacity: .4; }
+#buy-menu .item .icon { width: 36px; height: 36px; flex: none; }
+#buy-menu .txt { flex: 1; display: flex; flex-direction: column; line-height: 1.2; }
+#buy-menu .txt b { font-size: 16px; }
+#buy-menu .txt small { font-size: 12.5px; color: #5d6670; font-weight: 400; }
+#buy-menu .cost { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#buy-menu .sep { font-size: 12px; font-weight: 700; color: #5d6670; text-transform: uppercase; letter-spacing: .04em; padding: 8px 10px 2px; border-top: 1px solid #eee5d0; margin-top: 4px; }
 #actionbar { padding-bottom: calc(8px + var(--safe-b)); }
 #panel button, #actionbar button { height: 48px; padding: 0 8px; }
 #panel button.holding { background: #f2c94c; }

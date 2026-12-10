@@ -393,6 +393,10 @@ export function isLegal(s: GameState, a: Action): boolean {
       const c = s.tiles[a.cap];
       if (c.feature !== 'capital' || c.owner !== s.current) return false;
       const h = s.hand;
+      if (a.strength !== undefined) {
+        if (a.strength < 1 || a.strength > MAX_STRENGTH) return false;
+        return c.money + (h?.cap === a.cap ? handValue(h) : 0) >= a.strength * PEASANT_COST;
+      }
       if (h && h.kind === 'unit' && !h.special && h.cap === a.cap) return h.strength < MAX_STRENGTH && c.money >= PEASANT_COST;
       return c.money + (h?.cap === a.cap ? handValue(h) : 0) >= PEASANT_COST;
     }
@@ -433,6 +437,12 @@ export function apply(prev: GameState, a: Action): GameState {
       break;
     }
     case 'buyUnit': {
+      if (a.strength !== undefined) {
+        refundHand(s);
+        s.tiles[a.cap].money -= a.strength * PEASANT_COST;
+        s.hand = { cap: a.cap, kind: 'unit', strength: a.strength };
+        break;
+      }
       if (s.hand && !(s.hand.kind === 'unit' && !s.hand.special && s.hand.cap === a.cap)) refundHand(s);
       s.tiles[a.cap].money -= PEASANT_COST;
       if (s.hand) s.hand.strength++;

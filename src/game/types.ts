@@ -78,7 +78,8 @@ export interface GameState {
 
 export type Action =
   | { t: 'move'; from: number; to: number }
-  | { t: 'buyUnit'; cap: number }
+  /** Without strength: buy a peasant, or upgrade the held unit one level. With strength: buy that unit outright. */
+  | { t: 'buyUnit'; cap: number; strength?: number }
   | { t: 'build'; cap: number; kind: Building }
   | { t: 'hire'; cap: number; kind: Special }
   | { t: 'place'; to: number }
