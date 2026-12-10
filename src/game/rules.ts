@@ -1,7 +1,7 @@
 import { neighbors, neighborsDir } from './hex';
 import {
   Action, Building, CAPITAL_DEFENCE, CASTLE_COST, CASTLE_DEFENCE, GameState, Hand, HUT_BASE_COST, HUT_COST_STEP,
-  HUT_INCOME, MAX_STRENGTH, MOVE_RANGE,
+  HUT_INCOME, MAX_STRENGTH, UNIT_RANGE,
   PEASANT_COST, Special, SPECIALS, TargetKind, Tile, TOWER_COST, TOWER_DEFENCE, TREE_BONUS, TREE_GROW_CHANCE, WAGES,
 } from './types';
 
@@ -68,7 +68,8 @@ export function hutCost(s: GameState, cap: number): number {
 /** Strength a unit attacks with (0 = it can't attack). Normal units attack and defend with their strength. */
 export const attackOf = (strength: number, special?: Special) => (special ? SPECIALS[special].attack : strength);
 /** Tiles a unit may move per turn. */
-export const rangeOf = (special?: Special) => (special ? SPECIALS[special].range : MOVE_RANGE);
+export const rangeOf = (strength: number, special?: Special) =>
+  special ? SPECIALS[special].range : UNIT_RANGE[strength] ?? UNIT_RANGE[UNIT_RANGE.length - 1];
 /** Upkeep of the unit on tile t. */
 export const wageOf = (t: Tile) => (t.special ? SPECIALS[t.special].wage : WAGES[t.unit]);
 /** Wage of the unit in hand. */
@@ -130,7 +131,7 @@ export function unitTargets(
   const out = new Map<number, TargetKind>();
   if (!terr.length) return out;
   const owner = s.tiles[terr[0]].owner;
-  const range = rangeOf(special);
+  const range = rangeOf(strength, special);
   const attack = attackOf(strength, special);
   // Units on the board move at most `range` steps through their own territory.
   // A unit in hand can be placed anywhere in the territory.

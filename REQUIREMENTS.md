@@ -26,7 +26,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 | 10 | Settings | Settings screen: tile patterns on/off (default **off**), editable tribe names and colours. Saved on the device. |
 | 11 | Next unit | "Next unit" button removed. |
 | 12 | Huts | Tap the Castle button twice to hold a hut instead. Hut: +4 income per round, no defence. Cost = 12 + 2 × huts already in that territory at the moment of building. Captured huts are destroyed. |
-| 13 | Movement | One move per unit per turn, range 4 tiles. |
+| 13 | Movement | One move per unit per turn, range 4 tiles (Peasant and Militia 3). |
 | 14 | Towers & castles | The old 15-coin castle is now the **tower** (defence 2). New **castle**: 32 coins, defence 3, no upkeep. Bought from the Buildings menu (see decision 20). |
 | 15 | AI levels | Easy / Normal / Hard / Very hard, chosen per tribe on the setup screen. |
 | 16 | Setup screen | "How to play" removed from setup (still in the in-game menu). Visual settings behind a ⚙ gear (top right). New "Game settings" button. |
@@ -103,7 +103,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 - **[Must]** 4 unit tiers made by merging inside a territory: 1+1→2, 1+2→3, 1+3→4, 2+2→4. Merges above 4 are not allowed.
 - **[Must]** Deterministic combat: an attack succeeds only if attacker strength > the target tile's defence.
 - **[Must]** A tile's defence = the max of: the unit on it, adjacent same-territory units, an adjacent or own castle (2), an adjacent or own capital (1).
-- **[Must]** Each unit moves **once per turn**, at most **4 tiles** (steps through its own territory). An attack or tree-chop counts as that move (the attack is the last step). Merging does not use a move: two unmoved units make an unmoved unit; merging into a unit that already moved gives a moved unit. Units placed from hand go anywhere in the territory and keep their move.
+- **[Must]** Each unit moves **once per turn**, at most **4 tiles** (steps through its own territory); Peasants and Militia only **3 tiles**. An attack or tree-chop counts as that move (the attack is the last step). Merging does not use a move: two unmoved units make an unmoved unit; merging into a unit that already moved gives a moved unit. Units placed from hand go anywhere in the territory and keep their move.
 - **[Must]** Newly bought units can act on the turn they are bought.
 - **[Must]** Units cannot enter water.
 

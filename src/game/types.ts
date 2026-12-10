@@ -105,6 +105,8 @@ export const UNIT_NAMES = ['', 'Peasant', 'Militia', 'Swordsman', 'Knight'];
 export const MAX_STRENGTH = 4;
 /** How many tiles a unit may move per turn (an attack counts as the last step). */
 export const MOVE_RANGE = 4;
+/** Move range by strength: peasants and militia are slower. */
+export const UNIT_RANGE = [0, 3, 3, MOVE_RANGE, MOVE_RANGE];
 export const TOWER_DEFENCE = 2;
 export const CASTLE_DEFENCE = 3;
 export const CAPITAL_DEFENCE = 1;

@@ -103,7 +103,7 @@ describe('movement', () => {
     const s = board(['00000000', '........', '11111111']);
     s.tiles[0].feature = 'capital';
     s.tiles[7].feature = null;
-    const t = targetsFrom({ ...s, tiles: s.tiles.map((x, i) => (i === 1 ? { ...x, unit: 1 } : x)) }, 1);
+    const t = targetsFrom({ ...s, tiles: s.tiles.map((x, i) => (i === 1 ? { ...x, unit: 3 } : x)) }, 1);
     expect(t.has(5)).toBe(true); // 4 steps
     expect(t.has(6)).toBe(false); // 5 steps
   });
@@ -111,12 +111,25 @@ describe('movement', () => {
   it('attack range: enemy 4 steps away yes, 5 no', () => {
     const s = board(['00000011', '........']);
     s.tiles[0].feature = 'capital';
-    s.tiles[2].unit = 1; // (2,0): enemy at (6,0) is 4 steps
+    s.tiles[2].unit = 3; // (2,0): enemy at (6,0) is 4 steps
     expect(targetsFrom(s, 2).get(6)).toBe('attack');
     const s2 = board(['00000011', '........']);
     s2.tiles[0].feature = 'capital';
-    s2.tiles[1].unit = 1; // 5 steps
+    s2.tiles[1].unit = 3; // 5 steps
     expect(targetsFrom(s2, 1).has(6)).toBe(false);
+  });
+
+  it('peasants and militia move only 3 tiles', () => {
+    for (const strength of [1, 2]) {
+      const s = board(['00000011', '........']);
+      s.tiles[0].feature = 'capital';
+      s.tiles[3].unit = strength; // enemy at (6,0) is 3 steps
+      expect(targetsFrom(s, 3).get(6)).toBe('attack');
+      const s2 = board(['00000011', '........']);
+      s2.tiles[0].feature = 'capital';
+      s2.tiles[2].unit = strength; // 4 steps
+      expect(targetsFrom(s2, 2).has(6)).toBe(false);
+    }
   });
 
   it('merging two unmoved units keeps the move; merging into a moved unit does not', () => {

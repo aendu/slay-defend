@@ -5,7 +5,7 @@ import {
   allTerritories, apply, buildCost, defence, handTargets, handValue, handWage, idleUnits, income, isLegal, targetsFrom, territoryOf, upkeep,
 } from './game/rules';
 import {
-  Action, AiLevel, Building, CASTLE_COST, CASTLE_DEFENCE, GameState, HUT_BASE_COST, HUT_COST_STEP, HUT_INCOME, MOVE_RANGE, PEASANT_COST, TargetKind, TOWER_COST, TOWER_DEFENCE, TREE_BONUS,
+  Action, AiLevel, Building, CASTLE_COST, CASTLE_DEFENCE, GameState, HUT_BASE_COST, HUT_COST_STEP, HUT_INCOME, MOVE_RANGE, UNIT_RANGE, PEASANT_COST, TargetKind, TOWER_COST, TOWER_DEFENCE, TREE_BONUS,
   Special, SPECIAL_ORDER, SPECIALS, UNIT_NAMES, WAGES,
 } from './game/types';
 import { appIconSvg, iconSvg, renderBoard, S } from './ui/render';
@@ -746,7 +746,7 @@ function showRules(back: () => void) {
         <li>Drop units onto each other to <b>merge</b> them into stronger ones.</li>
         <li><b>Special units</b> are in the lower part of the Units menu. They never merge. A <b>scout</b> moves ${SPECIALS.scout.range} tiles. A <b>guard</b> defends at ${SPECIALS.guard.defence} but can't attack and moves only ${SPECIALS.guard.range} tiles. A <b>raider</b> attacks at ${SPECIALS.raider.attack} but defends only at ${SPECIALS.raider.defence}.</li>
         <li>Tap a unit, then a tile with a <b>red dot</b> to attack. A tile is defended by the strongest unit, tower, castle or capital on it or next to it (same territory). You need to be <b>stronger</b> to take it.</li>
-        <li>Each unit moves <b>once per turn</b>, up to <b>${MOVE_RANGE} tiles</b> through its own territory. Attacking or chopping a tree counts as that move. Merging does not: two unmoved units merge into one that can still move, but merging into a unit that already moved gives a unit that is done. Newly bought units are placed anywhere in the territory and can still move. Chopping a tree earns the territory <b>+${TREE_BONUS} coins</b>.</li>
+        <li>Each unit moves <b>once per turn</b>, up to <b>${MOVE_RANGE} tiles</b> through its own territory (peasants and militia only <b>${UNIT_RANGE[1]}</b>). Attacking or chopping a tree counts as that move. Merging does not: two unmoved units merge into one that can still move, but merging into a unit that already moved gives a unit that is done. Newly bought units are placed anywhere in the territory and can still move. Chopping a tree earns the territory <b>+${TREE_BONUS} coins</b>.</li>
         <li>Trees spread on your land at the start of your turn, with a 3 in 4 chance per tile: pines inland (next to 2+ pines), palms along the coast (next to a palm). Units who die leave graves that grow into trees.</li>
         <li>Long-press any tile to see what it is and its defence. Pinch to zoom, drag to pan.</li>
       </ul>
