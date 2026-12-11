@@ -47,7 +47,7 @@ export interface SpecialStats {
 export const SPECIAL_ORDER: Special[] = ['scout', 'guard', 'raider'];
 export const SPECIALS: Record<Special, SpecialStats> = {
   scout: { name: 'Scout', cost: 15, wage: 3, attack: 1, defence: 1, range: 8 },
-  guard: { name: 'Guard', cost: 24, wage: 6, attack: 0, defence: 3, range: 2 },
+  guard: { name: 'Guard', cost: 24, wage: 10, attack: 0, defence: 3, range: 2 },
   raider: { name: 'Raider', cost: 40, wage: 20, attack: 4, defence: 1, range: 4 },
 };
 
