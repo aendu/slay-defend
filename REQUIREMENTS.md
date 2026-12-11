@@ -26,14 +26,15 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 | 10 | Settings | Settings screen: tile patterns on/off (default **off**), editable tribe names and colours. Saved on the device. |
 | 11 | Next unit | "Next unit" button removed. |
 | 12 | Huts | Tap the Castle button twice to hold a hut instead. Hut: +4 income per round, no defence. Cost = 12 + 2 × huts already in that territory at the moment of building. Captured huts are destroyed. |
-| 13 | Movement | One move per unit per turn, range 4 tiles (Peasant and Militia 3). |
+| 13 | Movement | One move per unit per turn, range 4 tiles (multi-unit rules: Peasant and Militia 3). |
 | 14 | Towers & castles | The old 15-coin castle is now the **tower** (defence 2). New **castle**: 32 coins, defence 3, no upkeep. Bought from the Buildings menu (see decision 20). |
 | 15 | AI levels | Easy / Normal / Hard / Very hard, chosen per tribe on the setup screen. |
 | 16 | Setup screen | "How to play" removed from setup (still in the in-game menu). Visual settings behind a ⚙ gear (top right). New "Game settings" button. |
 | 17 | Game settings | Map size small/medium/large/huge (default medium); tree density 0–80% (15%); start money 0–30 per region (10); starting regions per tribe 0–max (3; max small 4, medium 6, large 8, huge 10; 0 = scattered); unclaimed land 0–75% or random (20%). Saved on the device. |
 | 18 | Start screen | Full-screen layout: blue hero with the castle app icon, title and ⚙; a light sheet below with players, Game settings with a summary of the options, and Start game at the bottom. |
 | 19 | About & install | Tapping the app icon opens About: short description, "Read the rules" link, "Install as app" (browser install prompt, or Add-to-Home-Screen instructions on iPhone), Close, and "Made with love by Kramer Künstler". The site has a web manifest, home-screen icons and an offline service worker. |
-| 20 | Buy menus | Instead of tapping through options, the Units and Buildings buttons each open a small menu to pick from (beta: units 1–4 can be bought outright, specials sit below a divider). |
+| 20 | Buy menus | Instead of tapping through options, the Units and Buildings buttons each open a small menu to pick from (units 1–4 can be bought outright; under the multi-unit rules specials sit below a divider). |
+| 21 | Rule sets | Game settings has a **Rules** choice: *Classic* (default; the 1.0 game) or *Multi unit* (special units Scout, Guard, Raider; Peasant and Militia move 3 tiles; trees spread with a 75% chance). Stored in the save; older saves load as Classic. |
 | 8 | Defaults | 6 players total, 1 human + 5 AI, medium map. Adjustable in setup. *(proposed, not yet confirmed)* |
 
 ---
@@ -52,7 +53,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 | Defence | A unit protects its own hex + neighbouring hexes of its territory. Capital defends at 1 |
 | Attack | Only into a hex whose defence is **lower** than the attacker's strength |
 | Actions | Units move freely inside their territory; one attack *or* one tree-chop per turn, then they're done |
-| Trees | Spread at the start of the owner's turn with a 75% chance per eligible tile (pines next to 2+ pines, palms on the coast next to a palm; graves always become trees). Block income; must be chopped |
+| Trees | Spread at the start of the owner's turn on every eligible tile (multi-unit rules: 75% chance per tile) (pines next to 2+ pines, palms on the coast next to a palm; graves always become trees). Block income; must be chopped |
 | Split/merge | Joining territories merges money into the larger capital; losing a capital loses its money |
 | Win | Own the whole island (AI may surrender earlier) |
 
@@ -91,7 +92,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 - **[Must]** Buy a peasant (10), a tower (15, defence 2) or a castle (32, defence 3). Buildings have no upkeep.
 - **[Must]** Buildings are bought from the Buildings menu; the button shows the held building.
 - **[Must]** Two buy buttons, *Units* and *Buildings*. Each opens a small menu that lists every option with its price and a short description (units: strength and wage; specials below a divider); unaffordable ones are greyed out. Picking one puts it in hand; the button then shows the held item and its price, and opening the menu again swaps it. A tap on the map closes an open menu.
-- **[Experiment]** Special units, bought from the lower part of the Units menu. They are bought as they are and never merge.
+- **[Multi-unit rules]** Special units, bought from the lower part of the Units menu (hidden under Classic rules). They are bought as they are and never merge.
   - *Scout* (15, wage 3): attack 1, defence 1, moves 8 tiles.
   - *Guard* (24, wage 10): defence 3, can't attack, moves only 2 tiles.
   - *Raider* (40, wage 20): attack 4, defence 1.
@@ -103,7 +104,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 - **[Must]** 4 unit tiers made by merging inside a territory: 1+1→2, 1+2→3, 1+3→4, 2+2→4. Merges above 4 are not allowed.
 - **[Must]** Deterministic combat: an attack succeeds only if attacker strength > the target tile's defence.
 - **[Must]** A tile's defence = the max of: the unit on it, adjacent same-territory units, an adjacent or own castle (2), an adjacent or own capital (1).
-- **[Must]** Each unit moves **once per turn**, at most **4 tiles** (steps through its own territory); Peasants and Militia only **3 tiles**. An attack or tree-chop counts as that move (the attack is the last step). Merging does not use a move: two unmoved units make an unmoved unit; merging into a unit that already moved gives a moved unit. Units placed from hand go anywhere in the territory and keep their move.
+- **[Must]** Each unit moves **once per turn**, at most **4 tiles** (steps through its own territory); under the multi-unit rules Peasants and Militia only **3 tiles**. An attack or tree-chop counts as that move (the attack is the last step). Merging does not use a move: two unmoved units make an unmoved unit; merging into a unit that already moved gives a moved unit. Units placed from hand go anywhere in the territory and keep their move.
 - **[Must]** Newly bought units can act on the turn they are bought.
 - **[Must]** Units cannot enter water.
 

@@ -53,5 +53,6 @@ function cleanOptions(raw?: Partial<GameOptions>): GameOptions {
     startMoney: orRandom(raw?.startMoney, (v) => clamp(v, 0, 30, d.startMoney as number)),
     regions: orRandom(raw?.regions, (v) => Math.round(clamp(v, 0, MAX_REGIONS[size], d.regions as number))),
     neutral: orRandom(raw?.neutral, (v) => clamp(v, 0, 0.75, d.neutral as number)),
+    rules: raw?.rules === 'multi' ? 'multi' : 'classic',
   };
 }

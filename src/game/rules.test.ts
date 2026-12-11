@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { nextAction } from './ai';
 import { newGame } from './mapgen';
 import { allTerritories, apply, defence, handTargets, hutCost, income, startTurn, targetsFrom } from './rules';
-import { AiLevel, GameState, Tile } from './types';
+import { AiLevel, GameState, Ruleset, Tile } from './types';
 
 /** Builds a w×h all-land board from a row-per-line string of owner digits ('.' = water). */
-function board(rows: string[]): GameState {
+function board(rows: string[], rules: Ruleset = 'classic'): GameState {
   const h = rows.length, w = rows[0].length;
   const tiles: Tile[] = [];
   for (const row of rows) {
@@ -14,7 +14,7 @@ function board(rows: string[]): GameState {
     }
   }
   return {
-    w, h, tiles, current: 0, turn: 1, hand: null, winner: null, seed: 1,
+    w, h, tiles, current: 0, turn: 1, hand: null, winner: null, seed: 1, rules,
     players: [0, 1, 2].map((p) => ({ name: `P${p}`, color: '#000', human: true, out: false })),
   };
 }
@@ -72,10 +72,21 @@ describe('economy', () => {
     expect(s.tiles[0].money).toBe(0);
   });
 
-  it('grows pines next to two pines, about 3 times in 4', () => {
+  it('classic: always grows a pine next to two pines', () => {
+    for (let seed = 1; seed <= 50; seed++) {
+      const s = board(['.....', '.000.', '.000.', '.000.', '.....']);
+      s.seed = seed;
+      s.tiles[idx(s, 1, 1)].feature = 'pine';
+      s.tiles[idx(s, 2, 1)].feature = 'pine';
+      startTurn(s);
+      expect(s.tiles[idx(s, 2, 2)].feature).toBe('pine');
+    }
+  });
+
+  it('multi unit: grows pines next to two pines, about 3 times in 4', () => {
     let grown = 0;
     for (let seed = 1; seed <= 400; seed++) {
-      const s = board(['.....', '.000.', '.000.', '.000.', '.....']);
+      const s = board(['.....', '.000.', '.000.', '.000.', '.....'], 'multi');
       s.seed = seed;
       s.tiles[idx(s, 1, 1)].feature = 'pine';
       s.tiles[idx(s, 2, 1)].feature = 'pine';
@@ -119,16 +130,20 @@ describe('movement', () => {
     expect(targetsFrom(s2, 1).has(6)).toBe(false);
   });
 
-  it('peasants and militia move only 3 tiles', () => {
+  it('multi unit: peasants and militia move only 3 tiles; classic: 4', () => {
     for (const strength of [1, 2]) {
-      const s = board(['00000011', '........']);
+      const s = board(['00000011', '........'], 'multi');
       s.tiles[0].feature = 'capital';
       s.tiles[3].unit = strength; // enemy at (6,0) is 3 steps
       expect(targetsFrom(s, 3).get(6)).toBe('attack');
-      const s2 = board(['00000011', '........']);
+      const s2 = board(['00000011', '........'], 'multi');
       s2.tiles[0].feature = 'capital';
       s2.tiles[2].unit = strength; // 4 steps
       expect(targetsFrom(s2, 2).has(6)).toBe(false);
+      const s3 = board(['00000011', '........']);
+      s3.tiles[0].feature = 'capital';
+      s3.tiles[2].unit = strength; // 4 steps, classic
+      expect(targetsFrom(s3, 2).get(6)).toBe('attack');
     }
   });
 
@@ -353,7 +368,7 @@ describe('AI levels', () => {
 describe('special units', () => {
   /** Player 0 owns the left part (capital at 0,0 with money), player 1 the right column. */
   function field(money = 100) {
-    const s = board(['000000001', '000000001', '000000001']);
+    const s = board(['000000001', '000000001', '000000001'], 'multi');
     s.tiles[idx(s, 0, 0)].feature = 'capital';
     s.tiles[idx(s, 0, 0)].money = money;
     s.tiles[idx(s, 8, 0)].feature = 'capital';
@@ -369,6 +384,25 @@ describe('special units', () => {
     expect(apply(a, { t: 'cancelHand' }).tiles[cap(s)].money).toBe(50);
     expect(apply(field(39), { t: 'hire', cap: cap(s), kind: 'raider' }).hand).toBe(null);
   });
+
+  it('can\'t be hired under classic rules', () => {
+    const s = { ...field(100), rules: 'classic' as const };
+    for (const kind of ['scout', 'guard', 'raider'] as const) expect(apply(s, { t: 'hire', cap: cap(s), kind })).toBe(s);
+  });
+
+  it('the AI plays multi-unit games without errors', () => {
+    for (let seed = 1; seed <= 3; seed++) {
+      const levels: AiLevel[] = ['easy', 'normal', 'hard', 'veryhard'];
+      let s = newGame(levels.map((ai) => ({ human: false, ai })), { size: 'small', rules: 'multi' }, seed);
+      expect(s.rules).toBe('multi');
+      let guard = 0;
+      while (s.winner === null && s.turn < 80 && guard++ < 60000) {
+        const next = apply(s, nextAction(s));
+        s = next === s ? apply(s, { t: 'endTurn' }) : next;
+      }
+      expect(guard).toBeLessThan(60000);
+    }
+  }, 120000);
 
   it('a scout moves twice as far as a peasant', () => {
     const s = field();

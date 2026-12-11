@@ -17,6 +17,14 @@ export interface Tile {
 
 export type AiLevel = 'easy' | 'normal' | 'hard' | 'veryhard';
 
+/**
+ * Rule set of a game. 'classic': the four normal units, all moving MOVE_RANGE tiles, and trees
+ * always spread. 'multi': adds the special units, peasants and militia move only 3 tiles, and
+ * trees spread with TREE_GROW_CHANCE.
+ */
+export type Ruleset = 'classic' | 'multi';
+export const RULESET_NAMES: Record<Ruleset, string> = { classic: 'Classic', multi: 'Multi unit' };
+
 export interface Player {
   name: string;
   color: string;
@@ -72,6 +80,8 @@ export interface GameState {
   hand: Hand | null;
   winner: number | null;
   seed: number;
+  /** Rule set; missing = classic (games saved before rule sets existed). */
+  rules?: Ruleset;
   /** Save format version; 2 = towers and castles. */
   v?: number;
 }
@@ -105,7 +115,7 @@ export const UNIT_NAMES = ['', 'Peasant', 'Militia', 'Swordsman', 'Knight'];
 export const MAX_STRENGTH = 4;
 /** How many tiles a unit may move per turn (an attack counts as the last step). */
 export const MOVE_RANGE = 4;
-/** Move range by strength: peasants and militia are slower. */
+/** Move range by strength under the multi-unit rules: peasants and militia are slower. */
 export const UNIT_RANGE = [0, 3, 3, MOVE_RANGE, MOVE_RANGE];
 export const TOWER_DEFENCE = 2;
 export const CASTLE_DEFENCE = 3;
