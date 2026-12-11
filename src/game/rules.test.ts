@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { nextAction } from './ai';
-import { newGame } from './mapgen';
+import { DEFAULT_OPTIONS, MAP_SIZES, newGame } from './mapgen';
 import { allTerritories, apply, defence, handTargets, hutCost, income, startTurn, targetsFrom } from './rules';
 import { AiLevel, GameState, Ruleset, Tile } from './types';
 
@@ -290,6 +290,18 @@ describe('map generation options', () => {
       for (const t of land) if (t.feature === 'capital') expect(t.money).toBeGreaterThanOrEqual(0);
       for (let p = 0; p < 4; p++) expect(allTerritories(s, p).length).toBeGreaterThan(0);
     }
+  });
+
+  it('defaults: every option random, classic rules; a random size is one of the four', () => {
+    expect(DEFAULT_OPTIONS).toMatchObject({ size: 'random', trees: 'random', startMoney: 'random', regions: 'random', neutral: 'random', rules: 'classic' });
+    const widths = new Set<number>();
+    for (let seed = 1; seed <= 20; seed++) {
+      const s = newGame(seats, {}, seed);
+      expect(s.rules).toBe('classic');
+      expect(Object.values(MAP_SIZES).some(([w, h]) => w === s.w && h === s.h)).toBe(true);
+      widths.add(s.w);
+    }
+    expect(widths.size).toBeGreaterThan(2);
   });
 
   it('tree density 0 and 80%', () => {

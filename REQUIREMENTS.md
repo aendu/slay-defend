@@ -30,12 +30,12 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 | 14 | Towers & castles | The old 15-coin castle is now the **tower** (defence 2). New **castle**: 32 coins, defence 3, no upkeep. Bought from the Buildings menu (see decision 20). |
 | 15 | AI levels | Easy / Normal / Hard / Very hard, chosen per tribe on the setup screen. |
 | 16 | Setup screen | "How to play" removed from setup (still in the in-game menu). Visual settings behind a ⚙ gear (top right). New "Game settings" button. |
-| 17 | Game settings | Map size small/medium/large/huge (default medium); tree density 0–80% (15%); start money 0–30 per region (10); starting regions per tribe 0–max (3; max small 4, medium 6, large 8, huge 10; 0 = scattered); unclaimed land 0–75% or random (20%). Saved on the device. |
+| 17 | Game settings | Map size small/medium/large/huge or random; tree density 0–80%; start money 0–30 per region; starting regions per tribe 0–max (max small 4, medium 6, large 8, huge 10; 0 = scattered); unclaimed land 0–75%. Each can be random, rolled at game start. **Default: everything random** (and Classic rules); "Reset to defaults" goes back to that. Saved on the device. |
 | 18 | Start screen | Full-screen layout: blue hero with the castle app icon, title and ⚙; a light sheet below with players, Game settings with a summary of the options, and Start game at the bottom. |
 | 19 | About & install | Tapping the app icon opens About: short description, "Read the rules" link, "Install as app" (browser install prompt, or Add-to-Home-Screen instructions on iPhone), Close, and "Made with love by Kramer Künstler". The site has a web manifest, home-screen icons and an offline service worker. |
 | 20 | Buy menus | Instead of tapping through options, the Units and Buildings buttons each open a small menu to pick from (units 1–4 can be bought outright; under the multi-unit rules specials sit below a divider). |
 | 21 | Rule sets | Game settings has a **Rules** choice: *Classic* (default; the 1.0 game) or *Multi unit* (special units Scout, Guard, Raider; Peasant and Militia move 3 tiles; trees spread with a 75% chance). Stored in the save; older saves load as Classic. |
-| 8 | Defaults | 6 players total, 1 human + 5 AI, medium map. Adjustable in setup. *(proposed, not yet confirmed)* |
+| 8 | Defaults | 6 players total, 1 human + 5 AI; map size and all map options random (decision 17). Adjustable in setup. |
 
 ---
 
@@ -185,5 +185,5 @@ Online multiplayer, accounts, level editor, dice combat, sound and music, German
 ---
 
 ## 8. Still open
-- Confirm defaults: 6 players (1 human + 5 AI), medium map (about 15×20 hexes)?
+- Confirm defaults: 6 players (1 human + 5 AI), random map?
 - Can the first move happen on turn 1 (Slay CE allowed it)? Proposal: yes.

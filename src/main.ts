@@ -1,6 +1,6 @@
 import { nextAction } from './game/ai';
 import { boardSize, hexCenter } from './game/hex';
-import { DEFAULT_OPTIONS, GameOptions, MapSize, MAX_REGIONS, newGame, OrRandom } from './game/mapgen';
+import { DEFAULT_OPTIONS, GameOptions, MAX_REGIONS, MAX_REGIONS_ANY, newGame, OrRandom } from './game/mapgen';
 import {
   allTerritories, apply, buildCost, defence, handTargets, handValue, handWage, idleUnits, income, isLegal, targetsFrom, territoryOf, upkeep, isMulti,
 } from './game/rules';
@@ -620,7 +620,7 @@ function sliderDefs(o: GameOptions): Record<SliderKey, { label: string; max: num
   return {
     trees: { label: 'Tree density', max: 80, step: 5, scale: 100, fmt: pct },
     startMoney: { label: 'Start money per region', max: 30, step: 1, scale: 1, fmt: (v) => `${v} coins` },
-    regions: { label: 'Starting regions', max: MAX_REGIONS[o.size], step: 1, scale: 1, fmt: regionsLabel },
+    regions: { label: 'Starting regions', max: o.size === 'random' ? MAX_REGIONS_ANY : MAX_REGIONS[o.size], step: 1, scale: 1, fmt: regionsLabel },
     neutral: { label: 'Unclaimed land', max: 75, step: 5, scale: 100, fmt: pct },
   };
 }
@@ -632,15 +632,17 @@ function optionsSummary(): string {
   const o = settings.game;
   const d = sliderDefs(o);
   const part = (k: SliderKey, what: string) => `${showValue(o[k], d[k].fmt).toLowerCase()}${what}`;
-  return `${RULESET_NAMES[o.rules]} rules · ${cap1(o.size)} map · ${part('trees', ' trees')} · ${part('startMoney', '')} · ` +
+  return `${RULESET_NAMES[o.rules]} rules · ${o.size === 'random' ? 'Random' : cap1(o.size)} map · ${part('trees', ' trees')} · ${part('startMoney', '')} · ` +
     `${part('regions', o.regions === 'random' ? ' regions' : '')} · ${part('neutral', ' unclaimed')}`;
 }
 
 function showGameSettings() {
   const o = settings.game;
   const defs = sliderDefs(o);
-  const sizes = (['small', 'medium', 'large', 'huge'] as MapSize[])
-    .map((z) => `<button data-size="${z}" class="${o.size === z ? 'on' : ''}">${cap1(z)}</button>`).join('');
+  const sizes = (['small', 'medium', 'large', 'huge', 'random'] as GameOptions['size'][])
+    .map((z) => z === 'random'
+      ? `<button data-size="random" class="dice ${o.size === z ? 'on' : ''}" aria-label="Random">🎲</button>`
+      : `<button data-size="${z}" class="${o.size === z ? 'on' : ''}">${cap1(z)}</button>`).join('');
   const sliders = (Object.keys(defs) as SliderKey[]).map((k) => {
     const d = defs[k];
     const v = o[k];
@@ -660,7 +662,7 @@ function showGameSettings() {
     <div class="label">Map size</div>
     <div class="seg">${sizes}</div>
     ${sliders}
-    <div class="hint">Far right on a slider = random, rolled when the game starts. Regions 0 = tiles scattered at random.</div>
+    <div class="hint">🎲 or far right on a slider = random, rolled when the game starts. Regions 0 = tiles scattered at random.</div>
     <div class="stack">
       <button id="gs-done" class="primary">Done</button>
       <button id="gs-reset">Reset to defaults</button>
@@ -680,8 +682,8 @@ function showGameSettings() {
     showGameSettings();
   }));
   overlay.querySelectorAll<HTMLButtonElement>('[data-size]').forEach((b) => (b.onclick = () => {
-    o.size = b.dataset.size as MapSize;
-    if (o.regions !== 'random') o.regions = Math.min(o.regions, MAX_REGIONS[o.size]);
+    o.size = b.dataset.size as GameOptions['size'];
+    if (o.regions !== 'random' && o.size !== 'random') o.regions = Math.min(o.regions, MAX_REGIONS[o.size]);
     commit();
     showGameSettings();
   }));
