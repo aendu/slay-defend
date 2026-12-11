@@ -6,6 +6,8 @@ export interface Tile {
   owner: number;
   /** Unit strength 0 (none) .. 4 (knight). */
   unit: number;
+  /** Special unit type; absent for the normal units (peasant .. knight). `unit` then holds its defence. */
+  special?: Special;
   /** Unit has used its action (attack / chop) this turn. */
   acted: boolean;
   feature: Feature;
@@ -14,6 +16,14 @@ export interface Tile {
 }
 
 export type AiLevel = 'easy' | 'normal' | 'hard' | 'veryhard';
+
+/**
+ * Rule set of a game. 'classic': the four normal units, all moving MOVE_RANGE tiles, and trees
+ * always spread. 'multi': adds the special units, peasants and militia move only 3 tiles, and
+ * trees spread with TREE_GROW_CHANCE.
+ */
+export type Ruleset = 'classic' | 'multi';
+export const RULESET_NAMES: Record<Ruleset, string> = { classic: 'Classic', multi: 'Multi unit' };
 
 export interface Player {
   name: string;
@@ -28,12 +38,35 @@ export interface Player {
 
 export type Building = 'hut' | 'tower' | 'castle';
 
+/** Units that are bought as they are and never merge. */
+export type Special = 'scout' | 'guard' | 'raider';
+
+export interface SpecialStats {
+  name: string;
+  cost: number;
+  wage: number;
+  /** Strength it attacks with; 0 = can't attack. */
+  attack: number;
+  defence: number;
+  /** Tiles it may move per turn. */
+  range: number;
+}
+
+export const SPECIAL_ORDER: Special[] = ['scout', 'guard', 'raider'];
+export const SPECIALS: Record<Special, SpecialStats> = {
+  scout: { name: 'Scout', cost: 15, wage: 3, attack: 1, defence: 1, range: 8 },
+  guard: { name: 'Guard', cost: 24, wage: 10, attack: 0, defence: 3, range: 2 },
+  raider: { name: 'Raider', cost: 40, wage: 20, attack: 4, defence: 1, range: 4 },
+};
+
 /** A bought unit or building that has not been placed yet. */
 export interface Hand {
   cap: number;
   kind: 'unit' | Building;
   strength: number;
-  /** What was paid for a building (refunded if cancelled). */
+  /** Set when the hand holds a special unit. */
+  special?: Special;
+  /** What was paid for a building or special unit (refunded if cancelled). */
   cost?: number;
 }
 
@@ -47,14 +80,18 @@ export interface GameState {
   hand: Hand | null;
   winner: number | null;
   seed: number;
+  /** Rule set; missing = classic (games saved before rule sets existed). */
+  rules?: Ruleset;
   /** Save format version; 2 = towers and castles. */
   v?: number;
 }
 
 export type Action =
   | { t: 'move'; from: number; to: number }
-  | { t: 'buyUnit'; cap: number }
+  /** Without strength: buy a peasant, or upgrade the held unit one level. With strength: buy that unit outright. */
+  | { t: 'buyUnit'; cap: number; strength?: number }
   | { t: 'build'; cap: number; kind: Building }
+  | { t: 'hire'; cap: number; kind: Special }
   | { t: 'place'; to: number }
   | { t: 'cancelHand' }
   | { t: 'endTurn' };
@@ -66,6 +103,8 @@ export const TOWER_COST = 15;
 export const CASTLE_COST = 32;
 /** Coins a territory gets when one of its units clears a tree. */
 export const TREE_BONUS = 3;
+/** Chance that a tile where a tree could spread really gets one this turn. */
+export const TREE_GROW_CHANCE = 0.75;
 /** Extra income per hut per round. */
 export const HUT_INCOME = 4;
 /** First hut in a territory costs this; each hut already in it adds HUT_COST_STEP. */
@@ -76,6 +115,8 @@ export const UNIT_NAMES = ['', 'Peasant', 'Militia', 'Swordsman', 'Knight'];
 export const MAX_STRENGTH = 4;
 /** How many tiles a unit may move per turn (an attack counts as the last step). */
 export const MOVE_RANGE = 4;
+/** Move range by strength under the multi-unit rules: peasants and militia are slower. */
+export const UNIT_RANGE = [0, 3, 3, MOVE_RANGE, MOVE_RANGE];
 export const TOWER_DEFENCE = 2;
 export const CASTLE_DEFENCE = 3;
 export const CAPITAL_DEFENCE = 1;

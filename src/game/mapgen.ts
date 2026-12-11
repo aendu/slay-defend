@@ -1,6 +1,6 @@
 import { neighbors } from './hex';
 import { isCoastal, normalizeCapitals, startTurn } from './rules';
-import { AiLevel, GameState, Player, Tile } from './types';
+import { AiLevel, GameState, Player, Ruleset, Tile } from './types';
 
 export function rng(seed: number) {
   let a = seed >>> 0;
@@ -28,7 +28,8 @@ export const MAX_REGIONS: Record<MapSize, number> = { small: 4, medium: 6, large
 export type OrRandom = number | 'random';
 
 export interface GameOptions {
-  size: MapSize;
+  /** Map size, or 'random'. */
+  size: MapSize | 'random';
   /** Share of land that starts with a tree, 0..0.8, or 'random'. */
   trees: OrRandom;
   /** Coins in each starting capital, 0..30, or 'random'. */
@@ -37,9 +38,16 @@ export interface GameOptions {
   regions: OrRandom;
   /** Share of land nobody owns at the start, 0..0.75, or 'random'. */
   neutral: OrRandom;
+  /** Rule set: classic, or multi unit (special units). */
+  rules: Ruleset;
 }
 
-export const DEFAULT_OPTIONS: GameOptions = { size: 'medium', trees: 0.15, startMoney: 10, regions: 3, neutral: 0.2 };
+/** New players start with every map option random and the classic rules. */
+export const DEFAULT_OPTIONS: GameOptions = {
+  size: 'random', trees: 'random', startMoney: 'random', regions: 'random', neutral: 'random', rules: 'classic',
+};
+/** Most starting regions on any map size (the regions slider's range when the size is random). */
+export const MAX_REGIONS_ANY = Math.max(...Object.values(MAX_REGIONS));
 
 export const PLAYER_COLORS = ['#f0a030', '#5bb8ea', '#3fae84', '#ece36a', '#b38ad8', '#e0524a'];
 export const PLAYER_NAMES = ['Amber', 'Sky', 'Moss', 'Lemon', 'Plum', 'Rust'];
@@ -55,11 +63,13 @@ export function newGame(seats: Seat[], options: Partial<GameOptions>, seed: numb
     const x = v === 'random' ? lo + rand() * (hi - lo + (whole ? 1 : 0)) : v;
     return Math.min(hi, Math.max(lo, whole ? Math.floor(x) : x));
   };
+  const sizes = Object.keys(MAP_SIZES) as MapSize[];
+  const size = o.size === 'random' ? sizes[Math.floor(rand() * sizes.length)] : o.size;
   const opt = {
-    size: o.size,
+    size,
     trees: pick(o.trees, 0, 0.8, false),
     startMoney: pick(o.startMoney, 0, 30, true),
-    regions: pick(o.regions, 0, MAX_REGIONS[o.size], true),
+    regions: pick(o.regions, 0, MAX_REGIONS[size], true),
     neutral: pick(o.neutral, 0, 0.75, false),
   };
   const [w, h] = MAP_SIZES[opt.size];
@@ -145,7 +155,7 @@ export function newGame(seats: Seat[], options: Partial<GameOptions>, seed: numb
       human: st.human, out: false, tribe, ...(st.human ? {} : { ai: st.ai ?? 'normal' }),
     };
   });
-  const s: GameState = { w, h, tiles, players, current: 0, turn: 1, hand: null, winner: null, seed, v: 2 };
+  const s: GameState = { w, h, tiles, players, current: 0, turn: 1, hand: null, winner: null, seed, rules: o.rules, v: 2 };
 
   // Trees.
   const trees = opt.trees;

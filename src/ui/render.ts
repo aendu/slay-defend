@@ -1,5 +1,5 @@
 import { boardSize, corner, EDGE_CORNERS, hexCenter, neighborsDir } from '../game/hex';
-import { GameState, TargetKind } from '../game/types';
+import { GameState, Special, TargetKind } from '../game/types';
 
 export const S = 20; // hex radius in board units
 /** Fill of land nobody owns yet. */
@@ -56,8 +56,36 @@ const SWORD = (x: number) =>
 const HORSE =
   'M-11,0 Q-11,-3 -7,-3 H3 L6.5,-8.5 Q8,-10 9.6,-9 L12,-5.6 Q12.4,-4.2 11,-4 L8.6,-4.4 L7,0 L7.6,10 H4 L2.6,4 H-4.6 L-6,10 H-9.6 L-9,4 Q-11,3 -11,0 Z';
 
-/** Unit glyph for strength 1–4: peasant, pitchfork, swordsman, knight on a horse. */
-function unitGlyph(strength: number): string {
+/** Special units: a hooded scout with speed lines, a guard behind a big shield, a raider with an axe. */
+function specialGlyph(kind: Special): string {
+  const body = (x: number, coat: string) =>
+    `<path d="${robe(x)}" fill="${coat}" ${UNIT_ST}/>` +
+    `<path d="M${x - 1.5},10 V6 M${x + 1.5},10 V6" stroke="${INK}" stroke-width="1" opacity=".5"/>` +
+    `<circle cx="${x}" cy="-6.2" r="3.6" fill="${UNIT_SKIN}" ${UNIT_ST}/>`;
+  if (kind === 'scout') {
+    const x = 1.5;
+    return stroke('M-12,-1 H-7.5 M-13,3 H-8 M-12,7 H-8.5', INK, 1.4) +
+      body(x, '#7fb069') +
+      `<path d="M${x - 4.2},-6.6 L${x + 4.4},-7.4 L${x - 1.5},-12.6 Z" fill="#4f8a3c" ${UNIT_ST}/>` +
+      `<path d="M${x - 1},-12 Q${x + 3},-15 ${x + 6},-13.5" stroke="#c0392b" stroke-width="1.4" fill="none" stroke-linecap="round"/>`;
+  }
+  if (kind === 'guard') {
+    const x = -2.5;
+    return body(x, '#9aa5ad') + helmet(x, -6.6) +
+      `<path d="M0.5,-3.5 H10 V2.5 Q10,8 5.25,10.5 Q0.5,8 0.5,2.5 Z" fill="#3f6e9c" ${UNIT_ST}/>` +
+      '<path d="M5.25,-3 V9.6 M1,1.5 H9.5" stroke="#f2c94c" stroke-width="1.6"/>';
+  }
+  const x = -2;
+  return body(x, '#c8553d') + helmet(x, -6.6) +
+    stroke(`M${x - 3.6},-8 Q${x - 6.5},-9 ${x - 6},-12.5 M${x + 3.6},-8 Q${x + 6.5},-9 ${x + 6},-12.5`, INK, 3) +
+    stroke(`M${x - 3.6},-8 Q${x - 6.5},-9 ${x - 6},-12.5 M${x + 3.6},-8 Q${x + 6.5},-9 ${x + 6},-12.5`, '#f3e3c0', 1.4) +
+    outlined('M6.5,10 V-11', '#a0703c', 1.6) +
+    `<path d="M6.5,-11.5 Q12.8,-9.5 12.2,-3.2 Q10,-5.6 6.5,-5.4 Z" fill="#dfe6ea" ${UNIT_ST}/>`;
+}
+
+/** Unit glyph for strength 1–4: peasant, pitchfork, swordsman, knight on a horse; or a special unit. */
+function unitGlyph(strength: number, special?: Special): string {
+  if (special) return specialGlyph(special);
   const coat = UNIT_COAT[strength];
   if (strength === 4) {
     const knight =
@@ -132,8 +160,8 @@ export function appIconSvg(rounded = true, size?: number): string {
 }
 
 /** Stand-alone SVG icon of a unit or building, for buttons. */
-export function iconSvg(kind: 'unit' | 'tower' | 'castle' | 'hut', strength = 1): string {
-  const body = kind === 'unit' ? unitGlyph(strength) : kind === 'tower' ? TOWER : kind === 'castle' ? CASTLE : HUT;
+export function iconSvg(kind: 'unit' | 'tower' | 'castle' | 'hut', strength = 1, special?: Special): string {
+  const body = kind === 'unit' ? unitGlyph(strength, special) : kind === 'tower' ? TOWER : kind === 'castle' ? CASTLE : HUT;
   return `<svg class="icon" viewBox="-14 -14.5 28 28" aria-hidden="true">${body}</svg>`;
 }
 
@@ -181,7 +209,7 @@ export function renderBoard(s: GameState, v: View): string {
     if (t.unit) {
       const mine = t.owner === s.current;
       const cls = mine ? (t.acted ? 'done' : 'ready') : '';
-      g = `<g class="${cls}">${unitGlyph(t.unit)}</g>`;
+      g = `<g class="${cls}">${unitGlyph(t.unit, t.special)}</g>`;
     } else if (t.feature === 'capital') {
       g = CAPITAL;
       if (t.owner === s.current) {

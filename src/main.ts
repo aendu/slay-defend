@@ -1,12 +1,12 @@
 import { nextAction } from './game/ai';
 import { boardSize, hexCenter } from './game/hex';
-import { DEFAULT_OPTIONS, GameOptions, MapSize, MAX_REGIONS, newGame, OrRandom } from './game/mapgen';
+import { DEFAULT_OPTIONS, GameOptions, MAX_REGIONS, MAX_REGIONS_ANY, newGame, OrRandom } from './game/mapgen';
 import {
-  allTerritories, apply, buildCost, defence, handTargets, idleUnits, income, isLegal, targetsFrom, territoryOf, upkeep,
+  allTerritories, apply, buildCost, defence, handTargets, handValue, handWage, idleUnits, income, isLegal, targetsFrom, territoryOf, upkeep, isMulti,
 } from './game/rules';
 import {
-  Action, AiLevel, Building, CASTLE_COST, CASTLE_DEFENCE, GameState, HUT_BASE_COST, HUT_COST_STEP, HUT_INCOME, MOVE_RANGE, PEASANT_COST, TargetKind, TOWER_COST, TOWER_DEFENCE, TREE_BONUS,
-  UNIT_NAMES, WAGES,
+  Action, AiLevel, Building, CASTLE_COST, CASTLE_DEFENCE, GameState, HUT_BASE_COST, HUT_COST_STEP, HUT_INCOME, MOVE_RANGE, UNIT_RANGE, PEASANT_COST, TargetKind, TOWER_COST, TOWER_DEFENCE, TREE_BONUS,
+  Ruleset, RULESET_NAMES, Special, SPECIAL_ORDER, SPECIALS, UNIT_NAMES, WAGES,
 } from './game/types';
 import { appIconSvg, iconSvg, renderBoard, S } from './ui/render';
 import { defaultTribes, loadSettings, saveSettings, Settings } from './ui/settings';
@@ -117,60 +117,107 @@ function territoryStats(): { money: number; net: number; income: number; wages: 
   const cap = terr.find((i) => g.tiles[i].feature === 'capital');
   if (cap === undefined) return null;
   const inc = income(g, terr);
-  const wages = upkeep(g, terr) + (g.hand?.kind === 'unit' ? WAGES[g.hand.strength] : 0);
+  const wages = upkeep(g, terr) + (g.hand?.kind === 'unit' ? handWage(g.hand) : 0);
   return { money: g.tiles[cap].money, net: inc - wages, income: inc, wages };
 }
 
+/** Which buy menu is open above the buttons, if any. */
+let buyMenu: 'unit' | 'build' | null = null;
+
+interface MenuItem { icon: string; name: string; info: string; cost: number; action: Action; current: boolean }
+
+/** Everything the Units menu offers: the four normal units, then the special ones. */
+function unitItems(g: GameState, cap: number): { normal: MenuItem[]; special: MenuItem[] } {
+  const h = g.hand?.cap === cap && g.hand.kind === 'unit' ? g.hand : null;
+  const normal = [1, 2, 3, 4].map((n) => ({
+    icon: iconSvg('unit', n), name: UNIT_NAMES[n], info: `Strength ${n} · Wage ${WAGES[n]}`,
+    cost: n * PEASANT_COST, action: { t: 'buyUnit', cap, strength: n } as Action, current: !!h && !h.special && h.strength === n,
+  }));
+  const info: Record<Special, string> = {
+    scout: `Moves ${SPECIALS.scout.range} tiles · Strength ${SPECIALS.scout.attack}`,
+    guard: `Defence ${SPECIALS.guard.defence} · Can't attack`,
+    raider: `Attack ${SPECIALS.raider.attack} · Defence ${SPECIALS.raider.defence}`,
+  };
+  const special = SPECIAL_ORDER.map((k) => ({
+    icon: iconSvg('unit', 1, k), name: SPECIALS[k].name, info: `${info[k]} · Wage ${SPECIALS[k].wage}`,
+    cost: SPECIALS[k].cost, action: { t: 'hire', cap, kind: k } as Action, current: h?.special === k,
+  }));
+  return { normal, special };
+}
+
+function buildItems(g: GameState, cap: number): MenuItem[] {
+  const held = g.hand?.cap === cap && g.hand.kind !== 'unit' ? g.hand.kind : null;
+  const info: Record<Building, string> = {
+    hut: `+${HUT_INCOME} income · Next to capital or a hut`,
+    tower: `Defence ${TOWER_DEFENCE}`,
+    castle: `Defence ${CASTLE_DEFENCE}`,
+  };
+  return (['hut', 'tower', 'castle'] as Building[]).map((k) => ({
+    icon: iconSvg(k), name: k[0].toUpperCase() + k.slice(1), info: info[k],
+    cost: held === k ? g.hand!.cost ?? buildCost(g, cap, k) : buildCost(g, cap, k),
+    action: { t: 'build', cap, kind: k } as Action, current: held === k,
+  }));
+}
+
+/**
+ * Two buttons, Units and Buildings. Each opens a small menu listing what can be bought,
+ * with its price; picking one puts it in hand. While something is held, its button shows
+ * it (what a tap on the map places), and opening the menu again swaps it for something else.
+ */
 function renderPanel() {
   const g = game!;
   const terr = isHumanTurn() ? selectedTerritory() : [];
   const cap = terr.find((i) => g.tiles[i].feature === 'capital');
+  if (cap === undefined) buyMenu = null;
   const h = g.hand;
-  // Each button shows what a tap on the map places: the held unit or building (a peasant when nothing is held).
-  const heldStrength = h?.kind === 'unit' ? h.strength : 1;
-  const unitCost = heldStrength * PEASANT_COST;
-  const build = cap === undefined
-    ? { kind: 'hut' as const, cost: HUT_BASE_COST, action: null, holding: false }
-    : buildingButton(g, cap);
+  const unit = h?.kind === 'unit' ? h : null;
+  const building = h && h.kind !== 'unit' ? h : null;
+  const face = (icon: string, held: boolean, label: string, cost: number) =>
+    `${icon}${held ? `<span class="cost">${cost}</span>` : `<span class="label">${label}</span>`}<span class="caret">▾</span>`;
   panel.innerHTML = `
-    <button id="buy-unit" class="buy ${h?.kind === 'unit' ? 'holding' : ''}" aria-label="${UNIT_NAMES[heldStrength]} ${unitCost}">
-      ${iconSvg('unit', heldStrength)}<span class="cost">${unitCost}</span></button>
-    <button id="buy-building" class="buy ${build.holding ? 'holding' : ''}" aria-label="${build.kind} ${build.cost}">
-      ${iconSvg(build.kind)}<span class="cost">${build.cost}</span></button>`;
+    <button id="buy-unit" class="buy ${unit ? 'holding' : ''} ${buyMenu === 'unit' ? 'open' : ''}" aria-haspopup="menu" aria-expanded="${buyMenu === 'unit'}">
+      ${face(iconSvg('unit', unit?.strength ?? 1, unit?.special), !!unit, 'Units', unit ? handValue(unit) : 0)}</button>
+    <button id="buy-building" class="buy ${building ? 'holding' : ''} ${buyMenu === 'build' ? 'open' : ''}" aria-haspopup="menu" aria-expanded="${buyMenu === 'build'}">
+      ${face(iconSvg(building ? (building.kind as Building) : 'hut'), !!building, 'Buildings', building?.cost ?? 0)}</button>`;
   const bu = $('buy-unit') as HTMLButtonElement;
   const bb = $('buy-building') as HTMLButtonElement;
-  if (cap === undefined || !build.action) {
+  if (cap === undefined) {
     bu.disabled = bb.disabled = true;
     return;
   }
-  const unitAction: Action = { t: 'buyUnit', cap };
-  const buildAction = build.action;
-  bu.disabled = !isLegal(g, unitAction);
-  bu.onclick = () => dispatch(unitAction);
-  bb.disabled = !isLegal(g, buildAction);
-  bb.onclick = () => dispatch(buildAction);
-}
+  bu.onclick = () => { buyMenu = buyMenu === 'unit' ? null : 'unit'; renderPanel(); };
+  bb.onclick = () => { buyMenu = buyMenu === 'build' ? null : 'build'; renderPanel(); };
+  if (!buyMenu) return;
 
-const BUILD_ORDER: Building[] = ['hut', 'tower', 'castle'];
-
-/**
- * One button for all buildings. Nothing held: it buys the first affordable of
- * hut → tower → castle. Holding a building: it shows that building (what a tap on
- * the map places) and tapping swaps to the next affordable one in that order.
- */
-function buildingButton(
-  g: GameState, cap: number,
-): { kind: Building; cost: number; action: Action; holding: boolean } {
-  const act = (kind: Building): Action => ({ t: 'build', cap, kind });
-  const h = g.hand?.cap === cap && g.hand.kind !== 'unit' ? g.hand : null;
-  if (h) {
-    const held = h.kind as Building;
-    const at = BUILD_ORDER.indexOf(held);
-    const next = [1, 2].map((d) => BUILD_ORDER[(at + d) % 3]).find((k) => isLegal(g, act(k)));
-    return { kind: held, cost: h.cost ?? buildCost(g, cap, held), action: act(next ?? held), holding: true };
+  const row = (it: MenuItem, k: number) => `
+    <button class="item ${it.current ? 'current' : ''}" role="menuitem" data-k="${k}" ${!it.current && !isLegal(g, it.action) ? 'disabled' : ''}>
+      ${it.icon}<span class="txt"><b>${it.name}</b><small>${it.info}</small></span><span class="cost">${it.cost}</span></button>`;
+  let items: MenuItem[];
+  let html: string;
+  if (buyMenu === 'unit') {
+    const { normal, special } = unitItems(g, cap);
+    const multi = isMulti(g);
+    items = multi ? [...normal, ...special] : normal;
+    html = normal.map(row).join('') + (multi ? '<div class="sep">Special units · never merge</div>' +
+      special.map((it, k) => row(it, k + normal.length)).join('') : '');
+  } else {
+    items = buildItems(g, cap);
+    html = items.map(row).join('');
   }
-  const first = BUILD_ORDER.find((k) => isLegal(g, act(k))) ?? 'hut';
-  return { kind: first, cost: buildCost(g, cap, first), action: act(first), holding: false };
+  const menu = document.createElement('div');
+  menu.id = 'buy-menu';
+  menu.className = buyMenu;
+  menu.setAttribute('role', 'menu');
+  menu.innerHTML = html;
+  panel.append(menu);
+  menu.querySelectorAll<HTMLButtonElement>('.item').forEach((b) => {
+    b.onclick = () => {
+      const it = items[+b.dataset.k!];
+      buyMenu = null;
+      if (it.current) renderPanel();
+      else dispatch(it.action);
+    };
+  });
 }
 
 function renderAiBanner() {
@@ -314,7 +361,7 @@ function longPress(x: number, y: number) {
   const i = tileAt(x, y);
   if (i === null || !game) return;
   const t = game.tiles[i];
-  const what = t.unit ? UNIT_NAMES[t.unit] + (t.acted ? ' (done)' : '')
+  const what = t.unit ? (t.special ? SPECIALS[t.special].name : UNIT_NAMES[t.unit]) + (t.acted ? ' (done)' : '')
     : t.feature ? t.feature[0].toUpperCase() + t.feature.slice(1) : 'Empty';
   const extra = t.feature === 'capital' && t.owner === game.current ? ` · 💰 ${t.money}` : '';
   toast(`${ownerName(t.owner)}: ${what}${extra} · Defence ${defence(game, i)}`, 2500);
@@ -323,6 +370,12 @@ function longPress(x: number, y: number) {
 
 function tap(x: number, y: number) {
   if (!game || !isHumanTurn()) return;
+  if (buyMenu) {
+    // A tap on the board just closes an open buy menu.
+    buyMenu = null;
+    renderPanel();
+    return;
+  }
   const i = tileAt(x, y);
   const g = game;
 
@@ -477,7 +530,15 @@ function aiSpeed() {
 
 // ------------------------------------------------------------------ overlays
 
+/** An open buy menu would sit above the overlay, so close it first. */
+function closeBuyMenu() {
+  if (!buyMenu) return;
+  buyMenu = null;
+  if (game) renderPanel();
+}
+
 function showOverlay(html: string) {
+  closeBuyMenu();
   overlay.classList.remove('full');
   overlay.innerHTML = `<div class="card">${html}</div>`;
   overlay.hidden = false;
@@ -485,6 +546,7 @@ function showOverlay(html: string) {
 
 /** A screen that fills the whole display instead of a centred card. */
 function showFullScreen(html: string) {
+  closeBuyMenu();
   overlay.classList.add('full');
   overlay.innerHTML = html;
   overlay.hidden = false;
@@ -558,7 +620,7 @@ function sliderDefs(o: GameOptions): Record<SliderKey, { label: string; max: num
   return {
     trees: { label: 'Tree density', max: 80, step: 5, scale: 100, fmt: pct },
     startMoney: { label: 'Start money per region', max: 30, step: 1, scale: 1, fmt: (v) => `${v} coins` },
-    regions: { label: 'Starting regions', max: MAX_REGIONS[o.size], step: 1, scale: 1, fmt: regionsLabel },
+    regions: { label: 'Starting regions', max: o.size === 'random' ? MAX_REGIONS_ANY : MAX_REGIONS[o.size], step: 1, scale: 1, fmt: regionsLabel },
     neutral: { label: 'Unclaimed land', max: 75, step: 5, scale: 100, fmt: pct },
   };
 }
@@ -570,15 +632,17 @@ function optionsSummary(): string {
   const o = settings.game;
   const d = sliderDefs(o);
   const part = (k: SliderKey, what: string) => `${showValue(o[k], d[k].fmt).toLowerCase()}${what}`;
-  return `${cap1(o.size)} map · ${part('trees', ' trees')} · ${part('startMoney', '')} · ` +
+  return `${RULESET_NAMES[o.rules]} rules · ${o.size === 'random' ? 'Random' : cap1(o.size)} map · ${part('trees', ' trees')} · ${part('startMoney', '')} · ` +
     `${part('regions', o.regions === 'random' ? ' regions' : '')} · ${part('neutral', ' unclaimed')}`;
 }
 
 function showGameSettings() {
   const o = settings.game;
   const defs = sliderDefs(o);
-  const sizes = (['small', 'medium', 'large', 'huge'] as MapSize[])
-    .map((z) => `<button data-size="${z}" class="${o.size === z ? 'on' : ''}">${cap1(z)}</button>`).join('');
+  const sizes = (['small', 'medium', 'large', 'huge', 'random'] as GameOptions['size'][])
+    .map((z) => z === 'random'
+      ? `<button data-size="random" class="dice ${o.size === z ? 'on' : ''}" aria-label="Random">🎲</button>`
+      : `<button data-size="${z}" class="${o.size === z ? 'on' : ''}">${cap1(z)}</button>`).join('');
   const sliders = (Object.keys(defs) as SliderKey[]).map((k) => {
     const d = defs[k];
     const v = o[k];
@@ -586,12 +650,19 @@ function showGameSettings() {
     return `<label class="slider"><span>${d.label}</span><b id="v-${k}">${showValue(v, d.fmt)}</b>
       <input type="range" data-slider="${k}" min="0" max="${d.max + d.step}" step="${d.step}" value="${pos}"></label>`;
   }).join('');
+  const rules = (['classic', 'multi'] as Ruleset[])
+    .map((r) => `<button data-rules="${r}" class="${o.rules === r ? 'on' : ''}">${RULESET_NAMES[r]}</button>`).join('');
   showOverlay(`
     <h2>Game settings</h2>
+    <div class="label">Rules</div>
+    <div class="seg">${rules}</div>
+    <div class="hint">${o.rules === 'multi'
+      ? 'Adds scouts, guards and raiders. Peasants and militia move only 3 tiles, trees spread a bit slower.'
+      : 'The original game: peasant to knight, every unit moves 4 tiles.'}</div>
     <div class="label">Map size</div>
     <div class="seg">${sizes}</div>
     ${sliders}
-    <div class="hint">Far right on a slider = random, rolled when the game starts. Regions 0 = tiles scattered at random.</div>
+    <div class="hint">🎲 or far right on a slider = random, rolled when the game starts. Regions 0 = tiles scattered at random.</div>
     <div class="stack">
       <button id="gs-done" class="primary">Done</button>
       <button id="gs-reset">Reset to defaults</button>
@@ -605,9 +676,14 @@ function showGameSettings() {
     $(`v-${k}`).textContent = showValue(v, d.fmt);
     commit();
   }));
+  overlay.querySelectorAll<HTMLButtonElement>('[data-rules]').forEach((b) => (b.onclick = () => {
+    o.rules = b.dataset.rules as Ruleset;
+    commit();
+    showGameSettings();
+  }));
   overlay.querySelectorAll<HTMLButtonElement>('[data-size]').forEach((b) => (b.onclick = () => {
-    o.size = b.dataset.size as MapSize;
-    if (o.regions !== 'random') o.regions = Math.min(o.regions, MAX_REGIONS[o.size]);
+    o.size = b.dataset.size as GameOptions['size'];
+    if (o.regions !== 'random' && o.size !== 'random') o.regions = Math.min(o.regions, MAX_REGIONS[o.size]);
     commit();
     showGameSettings();
   }));
@@ -689,13 +765,20 @@ function showRules(back: () => void) {
         <li>Win by owning the whole island.</li>
         <li>Connected tiles of your colour form a <b>territory</b>. Territories of 2+ tiles have a <b>capital</b> 🏠 that holds the money.</li>
         <li>Each turn a territory earns <b>+1 per tile</b> (trees earn nothing) and pays <b>wages</b> for its units. If it can't pay, all its units die.</li>
-        <li>Tap a territory, then <b>Peasant</b> to buy one and tap a tile to place it. Tap Peasant again while holding to upgrade.</li>
-        <li>The building button cycles <b>hut → tower → castle</b>: tap it to buy, tap again to swap. A <b>hut</b> gives +${HUT_INCOME} income per round but no defence. Huts must be built next to your capital or another hut. The first hut in a territory costs ${HUT_BASE_COST}, each one already there adds ${HUT_COST_STEP}.</li>
+        <li>Tap a territory, then <b>Units</b> or <b>Buildings</b> to open a menu, pick what to buy and tap a tile to place it. Tap a tile outside the territory to put it back.</li>
+        <li>A <b>hut</b> gives +${HUT_INCOME} income per round but no defence. Huts must be built next to your capital or another hut. The first hut in a territory costs ${HUT_BASE_COST}, each one already there adds ${HUT_COST_STEP}.</li>
         <li>Drop units onto each other to <b>merge</b> them into stronger ones.</li>
         <li>Tap a unit, then a tile with a <b>red dot</b> to attack. A tile is defended by the strongest unit, tower, castle or capital on it or next to it (same territory). You need to be <b>stronger</b> to take it.</li>
         <li>Each unit moves <b>once per turn</b>, up to <b>${MOVE_RANGE} tiles</b> through its own territory. Attacking or chopping a tree counts as that move. Merging does not: two unmoved units merge into one that can still move, but merging into a unit that already moved gives a unit that is done. Newly bought units are placed anywhere in the territory and can still move. Chopping a tree earns the territory <b>+${TREE_BONUS} coins</b>.</li>
-        <li>Trees spread: pines inland (next to 2+ pines), palms along the coast. Units who die leave graves that grow into trees.</li>
+        <li>Trees spread on your land at the start of your turn: pines inland (next to 2+ pines), palms along the coast (next to a palm). Units who die leave graves that grow into trees.</li>
         <li>Long-press any tile to see what it is and its defence. Pinch to zoom, drag to pan.</li>
+      </ul>
+      <h3>Multi unit rules</h3>
+      <p class="hint">Choose them under Game settings before starting a game.</p>
+      <ul>
+        <li><b>Special units</b> are in the lower part of the Units menu. They never merge. A <b>scout</b> moves ${SPECIALS.scout.range} tiles. A <b>guard</b> defends at ${SPECIALS.guard.defence} but can't attack and moves only ${SPECIALS.guard.range} tiles. A <b>raider</b> attacks at ${SPECIALS.raider.attack} but defends only at ${SPECIALS.raider.defence}.</li>
+        <li>Peasants and militia move only <b>${UNIT_RANGE[1]} tiles</b>.</li>
+        <li>Trees spread only with a <b>3 in 4</b> chance per tile.</li>
       </ul>
       <table>
         <tr><th>Unit</th><th>Str.</th><th>Wage</th></tr>
@@ -703,6 +786,9 @@ function showRules(back: () => void) {
         <tr><td>${iconSvg('unit', 2)} Militia</td><td>2</td><td>6</td></tr>
         <tr><td>${iconSvg('unit', 3)} Swordsman</td><td>3</td><td>18</td></tr>
         <tr><td>${iconSvg('unit', 4)} Knight</td><td>4</td><td>54</td></tr>
+        <tr><td>${iconSvg('unit', 1, 'scout')} Scout (${SPECIALS.scout.cost})</td><td>${SPECIALS.scout.attack || '–'} / ${SPECIALS.scout.defence}</td><td>${SPECIALS.scout.wage}</td></tr>
+        <tr><td>${iconSvg('unit', 1, 'guard')} Guard (${SPECIALS.guard.cost})</td><td>${SPECIALS.guard.attack || '–'} / ${SPECIALS.guard.defence}</td><td>${SPECIALS.guard.wage}</td></tr>
+        <tr><td>${iconSvg('unit', 1, 'raider')} Raider (${SPECIALS.raider.cost})</td><td>${SPECIALS.raider.attack || '–'} / ${SPECIALS.raider.defence}</td><td>${SPECIALS.raider.wage}</td></tr>
         <tr><td>${iconSvg('tower')} Tower (${TOWER_COST})</td><td>${TOWER_DEFENCE}</td><td>0</td></tr>
         <tr><td>${iconSvg('castle')} Castle (${CASTLE_COST})</td><td>${CASTLE_DEFENCE}</td><td>0</td></tr>
         <tr><td>${iconSvg('hut')} Hut (${HUT_BASE_COST}+)</td><td>0</td><td>+${HUT_INCOME}</td></tr>

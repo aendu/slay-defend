@@ -1,8 +1,8 @@
 import { neighbors, neighborsDir } from './hex';
 import {
   Action, Building, CAPITAL_DEFENCE, CASTLE_COST, CASTLE_DEFENCE, GameState, Hand, HUT_BASE_COST, HUT_COST_STEP,
-  HUT_INCOME, MAX_STRENGTH, MOVE_RANGE,
-  PEASANT_COST, TargetKind, Tile, TOWER_COST, TOWER_DEFENCE, TREE_BONUS, WAGES,
+  HUT_INCOME, MAX_STRENGTH, MOVE_RANGE, UNIT_RANGE,
+  PEASANT_COST, Special, SPECIALS, TargetKind, Tile, TOWER_COST, TOWER_DEFENCE, TREE_BONUS, TREE_GROW_CHANCE, WAGES,
 } from './types';
 
 export const nb = (s: GameState, i: number) => neighbors(i, s.w, s.h);
@@ -63,8 +63,30 @@ export function hutCost(s: GameState, cap: number): number {
   return HUT_BASE_COST + HUT_COST_STEP * huts;
 }
 
+// ---------------------------------------------------------------- unit stats
+
+/** Strength a unit attacks with (0 = it can't attack). Normal units attack and defend with their strength. */
+export const attackOf = (strength: number, special?: Special) => (special ? SPECIALS[special].attack : strength);
+/** Tiles a unit may move per turn. */
+export const rangeOf = (s: GameState, strength: number, special?: Special) =>
+  special ? SPECIALS[special].range
+    : isMulti(s) ? UNIT_RANGE[strength] ?? UNIT_RANGE[UNIT_RANGE.length - 1] : MOVE_RANGE;
+/** True when the game uses the multi-unit rules (special units, slower peasants). */
+export const isMulti = (s: GameState) => s.rules === 'multi';
+/** Upkeep of the unit on tile t. */
+export const wageOf = (t: Tile) => (t.special ? SPECIALS[t.special].wage : WAGES[t.unit]);
+/** Wage of the unit in hand. */
+export const handWage = (h: Hand) => (h.special ? SPECIALS[h.special].wage : WAGES[h.strength]);
+
+/** Removes the unit from tile t. */
+function clearUnit(t: Tile) {
+  t.unit = 0;
+  delete t.special;
+}
+
 /** Money that goes back to the capital if the hand is cancelled. */
 export function handValue(h: Hand): number {
+  if (h.special) return h.cost ?? SPECIALS[h.special].cost;
   if (h.kind === 'unit') return h.strength * PEASANT_COST;
   return h.cost ?? TOWER_COST;
 }
@@ -75,13 +97,13 @@ export function buildCost(s: GameState, cap: number, kind: Building): number {
 }
 
 export function upkeep(s: GameState, tiles: number[]): number {
-  return tiles.reduce((sum, i) => sum + WAGES[s.tiles[i].unit], 0);
+  return tiles.reduce((sum, i) => sum + (s.tiles[i].unit ? wageOf(s.tiles[i]) : 0), 0);
 }
 
 // ---------------------------------------------------------------- defence
 
 function ownDefence(t: Tile): number {
-  if (t.unit) return t.unit;
+  if (t.unit) return t.special ? SPECIALS[t.special].defence : t.unit;
   if (t.feature === 'tower') return TOWER_DEFENCE;
   if (t.feature === 'castle') return CASTLE_DEFENCE;
   if (t.feature === 'capital') return CAPITAL_DEFENCE;
@@ -102,33 +124,37 @@ export function defence(s: GameState, i: number): number {
 // ---------------------------------------------------------------- targets
 
 /**
- * Where a unit of the given strength, belonging to territory `terr`, may go.
- * `from` is its current tile, or null for a unit in hand.
+ * Where a unit of the given strength (and special type, if any), belonging to territory
+ * `terr`, may go. `from` is its current tile, or null for a unit in hand.
+ * Special units never merge, and a guard (attack 0) never attacks.
  */
 export function unitTargets(
-  s: GameState, terr: number[], from: number | null, strength: number,
+  s: GameState, terr: number[], from: number | null, strength: number, special?: Special,
 ): Map<number, TargetKind> {
   const out = new Map<number, TargetKind>();
   if (!terr.length) return out;
   const owner = s.tiles[terr[0]].owner;
-  // Units on the board move at most MOVE_RANGE steps through their own territory.
+  const range = rangeOf(s, strength, special);
+  const attack = attackOf(strength, special);
+  // Units on the board move at most `range` steps through their own territory.
   // A unit in hand can be placed anywhere in the territory.
-  const dist = from === null ? null : stepsWithin(s, terr, from, MOVE_RANGE);
+  const dist = from === null ? null : stepsWithin(s, terr, from, range);
   const reach = (i: number, steps: number) => !dist || (dist.get(i) ?? Infinity) <= steps;
   for (const i of terr) {
-    if (i === from || !reach(i, MOVE_RANGE)) continue;
+    if (i === from || !reach(i, range)) continue;
     const t = s.tiles[i];
     if (t.unit) {
-      if (t.unit + strength <= MAX_STRENGTH) out.set(i, 'merge');
+      if (!special && !t.special && t.unit + strength <= MAX_STRENGTH) out.set(i, 'merge');
     } else if (t.feature === null) out.set(i, 'move');
     else if (isTree(t) || t.feature === 'grave') out.set(i, 'chop');
   }
+  if (attack <= 0) return out;
   for (const i of terr) {
-    if (!reach(i, MOVE_RANGE - 1)) continue; // the attack itself is the last step
+    if (!reach(i, range - 1)) continue; // the attack itself is the last step
     for (const n of nb(s, i)) {
       const tn = s.tiles[n];
       if (out.has(n) || !tn.land || tn.owner === owner) continue;
-      if (defence(s, n) < strength) out.set(n, 'attack');
+      if (defence(s, n) < attack) out.set(n, 'attack');
     }
   }
   return out;
@@ -158,14 +184,14 @@ export function stepsWithin(s: GameState, terr: number[], from: number, max: num
 export function targetsFrom(s: GameState, i: number): Map<number, TargetKind> {
   const t = s.tiles[i];
   if (!t.unit || t.acted || t.owner !== s.current) return new Map();
-  return unitTargets(s, territoryOf(s, i), i, t.unit);
+  return unitTargets(s, territoryOf(s, i), i, t.unit, t.special);
 }
 
 export function handTargets(s: GameState): Map<number, TargetKind> {
   const h = s.hand;
   if (!h) return new Map();
   const terr = territoryOf(s, h.cap);
-  if (h.kind === 'unit') return unitTargets(s, terr, null, h.strength);
+  if (h.kind === 'unit') return unitTargets(s, terr, null, h.strength, h.special);
   const out = new Map<number, TargetKind>();
   const spots = h.kind === 'hut' ? hutSpots(s, h.cap) : terr.filter((i) => !s.tiles[i].unit && s.tiles[i].feature === null);
   for (const i of spots) out.set(i, 'build');
@@ -202,7 +228,7 @@ function placeCapital(s: GameState, tiles: number[]) {
   };
   const best = tiles.reduce((a, b) => (score(b) > score(a) ? b : a));
   const t = s.tiles[best];
-  t.unit = 0;
+  clearUnit(t);
   t.feature = 'capital';
   t.money = 0;
 }
@@ -243,10 +269,19 @@ export function normalizeCapitals(s: GameState, before = new Map<number, number>
 function killUnits(s: GameState, tiles: number[]) {
   for (const i of tiles) {
     if (s.tiles[i].unit) {
-      s.tiles[i].unit = 0;
+      clearUnit(s.tiles[i]);
       s.tiles[i].feature = 'grave';
     }
   }
+}
+
+/**
+ * A 0..1 roll for tile i this turn, made from the game's seed: the same game always rolls
+ * the same way, so undo and the AI's look-ahead see the same trees.
+ */
+function roll(s: GameState, i: number): number {
+  const x = Math.sin(s.seed * 12.9898 + s.turn * 78.233 + s.current * 37.719 + i * 3.17 + 0.5) * 43758.5453;
+  return x - Math.floor(x);
 }
 
 /** Trees, income, wages and unit reset at the start of the current player's turn. */
@@ -254,11 +289,13 @@ export function startTurn(s: GameState) {
   const p = s.current;
   const mine = s.tiles.map((t, i) => (t.land && t.owner === p ? i : -1)).filter((i) => i >= 0);
 
-  // Trees spread (decided on a snapshot, so new trees don't chain in one turn).
+  // Trees spread (decided on a snapshot, so new trees don't chain in one turn),
+  // under the multi-unit rules each only with TREE_GROW_CHANCE. Graves always turn into trees.
+  const chance = isMulti(s) ? TREE_GROW_CHANCE : 1;
   const grow: [number, 'pine' | 'palm'][] = [];
   for (const i of mine) {
     const t = s.tiles[i];
-    if (t.unit || t.feature !== null) continue;
+    if (t.unit || t.feature !== null || roll(s, i) >= chance) continue;
     const ns = nb(s, i).map((n) => s.tiles[n]);
     if (ns.filter((n) => n.feature === 'pine').length >= 2) grow.push([i, 'pine']);
     else if (isCoastal(s, i) && ns.some((n) => n.feature === 'palm')) grow.push([i, 'palm']);
@@ -321,8 +358,12 @@ function endTurn(s: GameState) {
  * there from the board: it has used its one move this turn (except when merging).
  * Units placed from hand keep theirs.
  */
-function landUnit(s: GameState, to: number, strength: number, kind: TargetKind, moved: boolean) {
+function landUnit(s: GameState, to: number, strength: number, kind: TargetKind, moved: boolean, special?: Special) {
   const t = s.tiles[to];
+  if (kind !== 'merge') {
+    if (special) t.special = special;
+    else delete t.special;
+  }
   switch (kind) {
     case 'move':
       t.unit = strength;
@@ -367,8 +408,18 @@ export function isLegal(s: GameState, a: Action): boolean {
       const c = s.tiles[a.cap];
       if (c.feature !== 'capital' || c.owner !== s.current) return false;
       const h = s.hand;
-      if (h && h.kind === 'unit' && h.cap === a.cap) return h.strength < MAX_STRENGTH && c.money >= PEASANT_COST;
+      if (a.strength !== undefined) {
+        if (a.strength < 1 || a.strength > MAX_STRENGTH) return false;
+        return c.money + (h?.cap === a.cap ? handValue(h) : 0) >= a.strength * PEASANT_COST;
+      }
+      if (h && h.kind === 'unit' && !h.special && h.cap === a.cap) return h.strength < MAX_STRENGTH && c.money >= PEASANT_COST;
       return c.money + (h?.cap === a.cap ? handValue(h) : 0) >= PEASANT_COST;
+    }
+    case 'hire': {
+      const c = s.tiles[a.cap];
+      if (!isMulti(s) || c.feature !== 'capital' || c.owner !== s.current || !SPECIALS[a.kind]) return false;
+      const refund = s.hand?.cap === a.cap ? handValue(s.hand) : 0;
+      return c.money + refund >= SPECIALS[a.kind].cost;
     }
     case 'build': {
       const c = s.tiles[a.cap];
@@ -394,16 +445,30 @@ export function apply(prev: GameState, a: Action): GameState {
     case 'move': {
       const kind = targetsFrom(s, a.from).get(a.to)!;
       const strength = s.tiles[a.from].unit;
-      s.tiles[a.from].unit = 0;
+      const special = s.tiles[a.from].special;
+      clearUnit(s.tiles[a.from]);
       s.tiles[a.from].acted = false;
-      landUnit(s, a.to, strength, kind, true);
+      landUnit(s, a.to, strength, kind, true, special);
       break;
     }
     case 'buyUnit': {
-      if (s.hand && !(s.hand.kind === 'unit' && s.hand.cap === a.cap)) refundHand(s);
+      if (a.strength !== undefined) {
+        refundHand(s);
+        s.tiles[a.cap].money -= a.strength * PEASANT_COST;
+        s.hand = { cap: a.cap, kind: 'unit', strength: a.strength };
+        break;
+      }
+      if (s.hand && !(s.hand.kind === 'unit' && !s.hand.special && s.hand.cap === a.cap)) refundHand(s);
       s.tiles[a.cap].money -= PEASANT_COST;
       if (s.hand) s.hand.strength++;
       else s.hand = { cap: a.cap, kind: 'unit', strength: 1 };
+      break;
+    }
+    case 'hire': {
+      refundHand(s);
+      const { cost, defence } = SPECIALS[a.kind];
+      s.tiles[a.cap].money -= cost;
+      s.hand = { cap: a.cap, kind: 'unit', strength: defence, special: a.kind, cost };
       break;
     }
     case 'build': {
@@ -418,7 +483,7 @@ export function apply(prev: GameState, a: Action): GameState {
       const kind = handTargets(s).get(a.to)!;
       s.hand = null;
       if (kind === 'build') s.tiles[a.to].feature = h.kind as Building;
-      else landUnit(s, a.to, h.strength, kind, false);
+      else landUnit(s, a.to, h.strength, kind, false, h.special);
       break;
     }
     case 'cancelHand':

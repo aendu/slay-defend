@@ -1,7 +1,10 @@
 import {
-  allTerritories, apply, defence, handTargets, handValue, hutCost, hutSpots, income, isLegal, nb, targetsFrom, territoryOf, unitTargets, upkeep,
+  allTerritories, apply, attackOf, defence, handTargets, handValue, hutCost, hutSpots, income, isLegal, nb, targetsFrom, territoryOf,
+  unitTargets, upkeep,
 } from './rules';
-import { Action, AiLevel, CASTLE_COST, GameState, PEASANT_COST, TargetKind, TOWER_COST, WAGES } from './types';
+import {
+  Action, AiLevel, CASTLE_COST, GameState, PEASANT_COST, SPECIAL_ORDER, SPECIALS, TargetKind, Tile, TOWER_COST, WAGES,
+} from './types';
 
 /** What each AI level is allowed / inclined to do. */
 interface Profile {
@@ -19,15 +22,59 @@ interface Profile {
   minBalance: number;
   /** Looks one move ahead: simulates each attack and scores the damage to the enemy's economy. */
   lookahead: boolean;
+  /** Hires raiders (to break strength-4 defences) and guards (to protect a threatened capital or huts). */
+  specials: boolean;
 }
 
 const PROFILES: Record<AiLevel, Profile> = {
-  easy: { attackChance: 0.55, randomTarget: true, maxBuy: 1, buildings: false, hutReserve: 0, minBalance: -2, lookahead: false },
-  normal: { attackChance: 1, randomTarget: false, maxBuy: 3, buildings: true, hutReserve: PEASANT_COST, minBalance: -2, lookahead: false },
-  hard: { attackChance: 1, randomTarget: false, maxBuy: 3, buildings: true, hutReserve: 0, minBalance: -2, lookahead: true },
+  easy: { attackChance: 0.55, randomTarget: true, maxBuy: 1, buildings: false, hutReserve: 0, minBalance: -2, lookahead: false, specials: false },
+  normal: { attackChance: 1, randomTarget: false, maxBuy: 3, buildings: true, hutReserve: PEASANT_COST, minBalance: -2, lookahead: false, specials: true },
+  hard: { attackChance: 1, randomTarget: false, maxBuy: 3, buildings: true, hutReserve: 0, minBalance: -2, lookahead: true, specials: true },
   // Very hard uses its own search (veryHardAction); this profile is only a fallback.
-  veryhard: { attackChance: 1, randomTarget: false, maxBuy: 3, buildings: true, hutReserve: 0, minBalance: -2, lookahead: true },
+  veryhard: { attackChance: 1, randomTarget: false, maxBuy: 3, buildings: true, hutReserve: 0, minBalance: -2, lookahead: true, specials: true },
 };
+
+/** What a unit is worth in "strength points": its strength, or its price for a special unit. */
+const unitWorth = (t: Tile) => (t.special ? SPECIALS[t.special].cost / PEASANT_COST : t.unit);
+
+/** Value an enemy gets from taking tile i: capitals and huts matter most. */
+function stake(s: GameState, i: number): number {
+  const f = s.tiles[i].feature;
+  return f === 'capital' ? 3 + s.tiles[i].money / 10 : f === 'hut' ? 2 : 0;
+}
+
+/** Strongest attack an enemy next to tile i could make next turn (its units, or what its capital can buy). */
+function threatAt(s: GameState, i: number, p: number): number {
+  let m = 0;
+  for (const n of nb(s, i)) {
+    const t = s.tiles[n];
+    if (!t.land || t.owner === p || t.owner < 0) continue;
+    for (const x of territoryOf(s, n)) {
+      const tx = s.tiles[x];
+      if (tx.unit) m = Math.max(m, attackOf(tx.unit, tx.special));
+      if (tx.feature === 'capital') m = Math.max(m, Math.min(4, Math.floor(tx.money / PEASANT_COST)));
+    }
+  }
+  return m;
+}
+
+/**
+ * Best empty tile for a guard: one whose neighbourhood holds the most at stake (capital, huts)
+ * while an enemy could break in today. -1 if nothing needs guarding.
+ */
+function guardSpot(s: GameState, terr: number[], p: number, candidates: number[]): number {
+  let best = -1, bestV = 0;
+  for (const i of candidates) {
+    let v = 0;
+    for (const n of [i, ...nb(s, i)]) {
+      if (s.tiles[n].owner !== p || !terr.includes(n)) continue;
+      const thr = threatAt(s, n, p);
+      if (thr > defence(s, n) && thr <= 3) v += stake(s, n);
+    }
+    if (v > bestV) { best = i; bestV = v; }
+  }
+  return best;
+}
 
 /** Deterministic 0..1 value per game, turn and tile, so a "coin flip" stays the same within a turn. */
 function chance(s: GameState, i: number, salt = 0): number {
@@ -125,8 +172,12 @@ export function nextAction(s: GameState): Action {
     }
     const terrList = territoryOf(s, s.hand.cap);
     const terr = new Set(terrList);
+    if (s.hand.special === 'guard') {
+      const spot = guardSpot(s, terrList, p, [...targets].filter(([, k]) => k === 'move').map(([i]) => i));
+      return spot >= 0 ? { t: 'place', to: spot } : { t: 'cancelHand' };
+    }
     const best = bestTarget(s, targets, p, terr, prof, s.hand.strength, null);
-    if (best?.kind !== 'attack') {
+    if (best?.kind !== 'attack' && !s.hand.special) {
       // Would more strength open up an attack we can pay for? Upgrade one step towards it.
       const money = s.tiles[s.hand.cap].money;
       for (let k = s.hand.strength + 1; k <= prof.maxBuy; k++) {
@@ -149,7 +200,7 @@ export function nextAction(s: GameState): Action {
   const units = s.tiles
     .map((t, i) => ({ t, i }))
     .filter(({ t }) => t.land && t.owner === p && t.unit && !t.acted)
-    .sort((a, b) => b.t.unit - a.t.unit);
+    .sort((a, b) => attackOf(b.t.unit, b.t.special) - attackOf(a.t.unit, a.t.special));
   for (const { i } of units) {
     const terr = new Set(territoryOf(s, i));
     let targets = targetsFrom(s, i);
@@ -179,6 +230,29 @@ export function nextAction(s: GameState): Action {
     // Only buy when the new unit has an attack or a tree to clear; otherwise it would be cancelled again.
     const useful = strength > 0
       && [...unitTargets(s, terr.tiles, null, strength).values()].some((k) => k === 'attack' || k === 'chop');
+    // Special units come first: they answer situations peasants can't.
+    if (prof.specials) {
+      // A raider breaks strength-3 defences around something worth taking (a capital, castle, tower or hut).
+      const raider = SPECIALS.raider;
+      const prize = terr.tiles.some((i) => nb(s, i).some((n) => {
+        const t = s.tiles[n];
+        return t.land && t.owner !== p && t.owner >= 0 && t.feature !== null && t.feature !== 'grave'
+          && t.feature !== 'pine' && t.feature !== 'palm' && defence(s, n) === 3;
+      }));
+      if (prize && money >= raider.cost && money - raider.cost + projected(s, terr.tiles, raider.wage, 1) >= 0) {
+        const a: Action = { t: 'hire', cap: terr.cap, kind: 'raider' };
+        if (isLegal(s, a)) return a;
+      }
+      // The capital or huts can be taken next turn: post a guard next to them.
+      const guard = SPECIALS.guard;
+      const empty = terr.tiles.filter((i) => !s.tiles[i].unit && s.tiles[i].feature === null);
+      if (money >= guard.cost && money - guard.cost + projected(s, terr.tiles, guard.wage, 0) >= 0
+        && guardSpot(s, terr.tiles, p, empty) >= 0) {
+        const a: Action = { t: 'hire', cap: terr.cap, kind: 'guard' };
+        if (isLegal(s, a)) return a;
+      }
+    }
+
     if (useful) {
       const cost = strength * PEASANT_COST;
       const balance = projected(s, terr.tiles, WAGES[strength], 1);
@@ -255,7 +329,7 @@ export function evaluate(s: GameState, p: number): number {
   const threat = terrs.map((t) => {
     if (t.owner === p) return 0;
     let m = 0;
-    for (const i of t.tiles) m = Math.max(m, s.tiles[i].unit);
+    for (const i of t.tiles) if (s.tiles[i].unit) m = Math.max(m, attackOf(s.tiles[i].unit, s.tiles[i].special));
     if (t.cap >= 0) m = Math.max(m, Math.min(4, Math.floor(s.tiles[t.cap].money / PEASANT_COST)));
     return m;
   });
@@ -275,7 +349,7 @@ export function evaluate(s: GameState, p: number): number {
       if (money + net < 0) v -= W.horizon * up + 10; // bankrupt next turn
       for (const i of t.tiles) {
         const x = s.tiles[i];
-        v += W.unit * x.unit;
+        v += W.unit * unitWorth(x);
         if (x.feature === 'tower') v += W.tower;
         if (x.feature === 'castle') v += W.castle;
       }
@@ -288,7 +362,7 @@ export function evaluate(s: GameState, p: number): number {
       for (const n of nb(s, i)) if (terrOf[n] >= 0) thr = Math.max(thr, threat[terrOf[n]]);
       if (thr === 0 || defence(s, i) >= thr) continue;
       const x = s.tiles[i];
-      let loss = W.horizon + W.tile + W.unit * x.unit;
+      let loss = W.horizon + W.tile + W.unit * unitWorth(x);
       if (x.feature === 'capital') loss += 3 + W.money * (x.money + (s.hand?.cap === i ? handValue(s.hand) : 0));
       if (x.feature === 'hut') loss += 12;
       if (x.feature === 'tower') loss += W.tower;
@@ -351,7 +425,7 @@ function veryHardAction(s: GameState): Action {
   if (s.hand) {
     // Compare with putting the hand back, so holding something is never a goal in itself.
     const base = evaluate(apply(s, { t: 'cancelHand' }), p);
-    if (s.hand.kind === 'unit') {
+    if (s.hand.kind === 'unit' && !s.hand.special) {
       const plan = bestUnitPlan(s, p);
       return plan.v > base - 4 ? plan.first : { t: 'cancelHand' };
     }
@@ -379,6 +453,11 @@ function veryHardAction(s: GameState): Action {
     // Buy a unit (and maybe upgrade it) and place it.
     const bought = apply(s, { t: 'buyUnit', cap: terr.cap });
     if (bought !== s) consider({ t: 'buyUnit', cap: terr.cap }, bestUnitPlan(bought, p).v);
+    // Special units.
+    for (const kind of SPECIAL_ORDER) {
+      const hired = apply(s, { t: 'hire', cap: terr.cap, kind });
+      if (hired !== s) consider({ t: 'hire', cap: terr.cap, kind }, bestPlace(hired, p).v);
+    }
     // Buildings.
     for (const kind of ['hut', 'tower', 'castle'] as const) {
       const built = apply(s, { t: 'build', cap: terr.cap, kind });

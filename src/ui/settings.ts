@@ -1,4 +1,4 @@
-import { DEFAULT_OPTIONS, GameOptions, MAP_SIZES, MAX_REGIONS, OrRandom, PLAYER_COLORS, PLAYER_NAMES, Tribe } from '../game/mapgen';
+import { DEFAULT_OPTIONS, GameOptions, MAP_SIZES, MAX_REGIONS, MAX_REGIONS_ANY, OrRandom, PLAYER_COLORS, PLAYER_NAMES, Tribe } from '../game/mapgen';
 
 export interface Settings {
   /** Draw a per-tribe pattern on tiles (helps colour-blind players). */
@@ -46,12 +46,14 @@ const clamp = (v: unknown, lo: number, hi: number, d: number) =>
 /** Stored game options, with anything missing or out of range set to its default. */
 function cleanOptions(raw?: Partial<GameOptions>): GameOptions {
   const d = DEFAULT_OPTIONS;
-  const size = raw?.size && raw.size in MAP_SIZES ? raw.size : d.size;
+  const size = raw?.size === 'random' || (raw?.size && raw.size in MAP_SIZES) ? raw.size : d.size;
+  const maxRegions = size === 'random' ? MAX_REGIONS_ANY : MAX_REGIONS[size];
   return {
     size,
-    trees: orRandom(raw?.trees, (v) => clamp(v, 0, 0.8, d.trees as number)),
-    startMoney: orRandom(raw?.startMoney, (v) => clamp(v, 0, 30, d.startMoney as number)),
-    regions: orRandom(raw?.regions, (v) => Math.round(clamp(v, 0, MAX_REGIONS[size], d.regions as number))),
-    neutral: orRandom(raw?.neutral, (v) => clamp(v, 0, 0.75, d.neutral as number)),
+    trees: orRandom(raw?.trees, (v) => clamp(v, 0, 0.8, 0.15)),
+    startMoney: orRandom(raw?.startMoney, (v) => clamp(v, 0, 30, 10)),
+    regions: orRandom(raw?.regions, (v) => Math.round(clamp(v, 0, maxRegions, 3))),
+    neutral: orRandom(raw?.neutral, (v) => clamp(v, 0, 0.75, 0.2)),
+    rules: raw?.rules === 'multi' ? 'multi' : 'classic',
   };
 }
