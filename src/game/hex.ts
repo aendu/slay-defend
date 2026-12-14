@@ -3,35 +3,41 @@
 const EVEN: [number, number][] = [[1, 0], [0, -1], [-1, -1], [-1, 0], [-1, 1], [0, 1]];
 const ODD: [number, number][] = [[1, 0], [1, -1], [0, -1], [-1, 0], [0, 1], [1, 1]];
 
-const cache = new Map<string, number[][]>();
+interface Tables { dir: number[][]; near: number[][] }
+const cache = new Map<string, Tables>();
+let last: { w: number; h: number; t: Tables } | null = null;
 
-/** Neighbours of every tile, per direction; -1 when outside the grid. */
-function table(w: number, h: number): number[][] {
+/** Neighbours of every tile, per direction (-1 outside the grid) and in-grid only; cached per size. */
+function tables(w: number, h: number): Tables {
+  if (last && last.w === w && last.h === h) return last.t;
   const key = `${w}x${h}`;
   let t = cache.get(key);
-  if (t) return t;
-  t = [];
-  for (let r = 0; r < h; r++) {
-    for (let c = 0; c < w; c++) {
-      const dirs = r & 1 ? ODD : EVEN;
-      t.push(dirs.map(([dc, dr]) => {
-        const nc = c + dc, nr = r + dr;
-        return nc < 0 || nr < 0 || nc >= w || nr >= h ? -1 : nr * w + nc;
-      }));
+  if (!t) {
+    const dir: number[][] = [];
+    for (let r = 0; r < h; r++) {
+      for (let c = 0; c < w; c++) {
+        const dirs = r & 1 ? ODD : EVEN;
+        dir.push(dirs.map(([dc, dr]) => {
+          const nc = c + dc, nr = r + dr;
+          return nc < 0 || nr < 0 || nc >= w || nr >= h ? -1 : nr * w + nc;
+        }));
+      }
     }
+    t = { dir, near: dir.map((ns) => ns.filter((n) => n >= 0)) };
+    cache.set(key, t);
   }
-  cache.set(key, t);
+  last = { w, h, t };
   return t;
 }
 
 /** The 6 neighbours in direction order, -1 for outside the grid. */
 export function neighborsDir(i: number, w: number, h: number): number[] {
-  return table(w, h)[i];
+  return tables(w, h).dir[i];
 }
 
-/** In-grid neighbours only. */
-export function neighbors(i: number, w: number, h: number): number[] {
-  return table(w, h)[i].filter((n) => n >= 0);
+/** In-grid neighbours only. The array is shared: don't change it. */
+export function neighbors(i: number, w: number, h: number): readonly number[] {
+  return tables(w, h).near[i];
 }
 
 export const SQRT3 = Math.sqrt(3);

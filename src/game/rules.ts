@@ -19,18 +19,18 @@ export function isCoastal(s: GameState, i: number): boolean {
 export function territoryOf(s: GameState, i: number): number[] {
   const owner = s.tiles[i].owner;
   if (!s.tiles[i].land) return [];
-  const seen = new Set([i]);
-  const stack = [i];
-  while (stack.length) {
-    const c = stack.pop()!;
-    for (const n of nb(s, c)) {
-      if (!seen.has(n) && s.tiles[n].land && s.tiles[n].owner === owner) {
-        seen.add(n);
-        stack.push(n);
+  const seen = new Uint8Array(s.tiles.length);
+  seen[i] = 1;
+  const out = [i];
+  for (let k = 0; k < out.length; k++) {
+    for (const n of nb(s, out[k])) {
+      if (!seen[n] && s.tiles[n].land && s.tiles[n].owner === owner) {
+        seen[n] = 1;
+        out.push(n);
       }
     }
   }
-  return [...seen];
+  return out;
 }
 
 export interface Territory {
@@ -41,12 +41,12 @@ export interface Territory {
 }
 
 export function allTerritories(s: GameState, owner?: number): Territory[] {
-  const seen = new Set<number>();
+  const seen = new Uint8Array(s.tiles.length);
   const out: Territory[] = [];
   s.tiles.forEach((t, i) => {
-    if (!t.land || seen.has(i) || (owner !== undefined && t.owner !== owner)) return;
+    if (!t.land || seen[i] || (owner !== undefined && t.owner !== owner)) return;
     const tiles = territoryOf(s, i);
-    tiles.forEach((x) => seen.add(x));
+    for (const x of tiles) seen[x] = 1;
     out.push({ owner: t.owner, tiles, cap: tiles.find((x) => s.tiles[x].feature === 'capital') ?? -1 });
   });
   return out;
@@ -508,10 +508,32 @@ export function isLegal(s: GameState, a: Action): boolean {
   }
 }
 
+/** Copy of a tile, written out field by field: much faster than a spread in the AI's inner loop. */
+function copyTile(t: Tile): Tile {
+  const c: Tile = { land: t.land, owner: t.owner, unit: t.unit, acted: t.acted, feature: t.feature, money: t.money };
+  if (t.special) c.special = t.special;
+  if (t.terrain) c.terrain = t.terrain;
+  return c;
+}
+
+/**
+ * Deep copy of a game state. Every tile, player and the hand are flat objects, so copying
+ * them one level deep is enough, and far faster than structuredClone (which the AI's
+ * search calls for every candidate move). A new field on Tile must be added to copyTile.
+ */
+export function cloneState(s: GameState): GameState {
+  return {
+    ...s,
+    tiles: s.tiles.map(copyTile),
+    players: s.players.map((p) => ({ ...p })),
+    hand: s.hand ? { ...s.hand } : null,
+  };
+}
+
 /** Applies a legal action, returning a new state. Illegal actions return the same state. */
 export function apply(prev: GameState, a: Action): GameState {
   if (!isLegal(prev, a)) return prev;
-  const s: GameState = structuredClone(prev);
+  const s = cloneState(prev);
   switch (a.t) {
     case 'move': {
       const kind = targetsFrom(s, a.from).get(a.to)!;

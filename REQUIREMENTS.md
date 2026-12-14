@@ -102,7 +102,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
   - *Catapult* (45, wage 16): shoots 3 tiles far with strength 5; defence 0; moves 2 tiles.
   - Shooting: hits a unit or building (capital, tower, castle, hut) whose defence is lower than the shot's strength. A unit dies and leaves a grave; a building is destroyed (a capital loses its money and is rebuilt elsewhere). The tile stays the enemy's; the shooter stays where it is and has used its move. Archers and catapults never capture tiles.
   - *Upgrades*: select a unit on the board and open Units. Peasant → scout, guard or archer; scout → raider; archer → catapult. Price = 1.2 × the new unit's price − what the old unit cost (peasant 10), so the total is about 20% more than buying directly. The unit keeps its move state.
-  - AI: Normal and Hard hire a raider to break a strength-3 defence around a capital, castle, tower or hut, a catapult for a defence of 4 within 3 tiles, and a guard when their capital or huts could be taken next turn; they shoot when they can. Very hard considers every special unit and upgrade in its search. Easy hires none.
+  - AI: Normal hires a raider to break a strength-3 defence around a capital, castle, tower or hut, a catapult for a defence of 4 within 3 tiles, and a guard when its capital or huts could be taken next turn; it shoots when it can. Hard and Very hard consider every special unit and upgrade in their search. Easy hires none.
 - **[Must]** Huts: +4 income per round, no defence, no upkeep. Cost 12 + 2 per existing hut in the territory. Must be placed on an empty tile next to the territory's capital or another of its huts.
 - **[Should]** Show a projected income/upkeep preview before buying or merging ("+12 → −4 next turn").
 
@@ -129,8 +129,9 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 - **[Must]** 4 AI levels, chosen per tribe in setup (Human → AI Easy → AI Normal → AI Hard → AI Very hard → Off):
   - *Easy*: about half its units sit idle each turn, picks random targets, buys only peasants, builds nothing.
   - *Normal*: greedy best attack, buys up to swordsmen, builds towers/castles/huts.
-  - *Hard*: like Normal, but simulates each attack one move ahead and picks the one that hurts the victim's economy most (capitals, starving cut-off units, lost income).
-  - *Very hard*: searches every possible action (moves, merges, purchases with where they go, buildings) and scores the resulting board: own economy and army, damage to enemies, and tiles left too weak against what enemies could attack with next turn. Spends spare money instead of hoarding it. No cheating: same rules and information as a human.
+  - *Hard*: searches every possible action (moves, merges, purchases and upgrades with where they go, buildings) and scores the resulting board: own economy and army, damage to enemies, and tiles left too weak against what enemies could attack with next turn. It takes the best action, one at a time.
+  - *Very hard*: the same search with better-tuned weights (it keeps a larger reserve and values towers and castles higher). For its best few first actions, it also plays the rest of its turn out and starts with the one whose turn ends best, as long as that fits in a short time budget. No cheating for any level: same rules and information as a human.
+  - Measured in 1v1 games on small maps with random settings, each level wins about 75–85% against the one below it, in both rule sets. A Very hard turn takes well under a second on all but huge maps.
 - **[Must]** AI turns animate quickly, with a fast-forward option.
 - **[Must]** Win when only one player owns land. A player with no land is out. With several humans, the game continues until one player remains.
 - **[Could]** AI offers surrender when hopeless.

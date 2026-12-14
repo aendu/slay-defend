@@ -370,28 +370,47 @@ describe('AI levels', () => {
     }
   }, 120000);
 
-  it('stronger levels win more often', () => {
-    const wins = { easy: 0, normal: 0, hard: 0 };
-    const seats = ['easy', 'normal', 'hard', 'easy', 'normal', 'hard'] as const;
-    for (let seed = 1; seed <= 12; seed++) {
-      const s = play([...seats], seed);
-      if (s.winner !== null) wins[seats[s.winner]]++;
+  /** 1v1 games on small maps, each seed played from both seats; counts games won outright by turn 80. */
+  function duel(a: AiLevel, b: AiLevel, seeds: number) {
+    const wins = { a: 0, b: 0 };
+    for (let seed = 1; seed <= seeds; seed++) {
+      for (const order of [[a, b], [b, a]] as const) {
+        let s = newGame(order.map((ai) => ({ human: false, ai })), { size: 'small' }, 300 + seed);
+        let guard = 0;
+        while (s.winner === null && s.turn <= 80 && guard++ < 40000) {
+          const next = apply(s, nextAction(s));
+          s = next === s ? apply(s, { t: 'endTurn' }) : next;
+        }
+        if (s.winner !== null) wins[order[s.winner] === a ? 'a' : 'b']++;
+      }
     }
-    console.log('wins by level', wins);
-    expect(wins.hard).toBeGreaterThan(wins.easy);
-    expect(wins.normal).toBeGreaterThan(wins.easy);
+    return wins;
+  }
+
+  it('each level beats the one below it', () => {
+    const results = (['easy', 'normal', 'hard'] as const).map((lo, k) => {
+      const hi = (['normal', 'hard', 'veryhard'] as const)[k];
+      const w = duel(hi, lo, 8);
+      return { hi, lo, hiWins: w.a, loWins: w.b };
+    });
+    console.log('games won outright, 16 per pair', results);
+    for (const r of results) expect(r.hiWins).toBeGreaterThan(2 * r.loWins);
   }, 300000);
 
-  it('very hard beats hard', () => {
-    const wins = { hard: 0, veryhard: 0 };
-    const seats = ['hard', 'veryhard', 'hard', 'veryhard'] as const;
-    for (let seed = 101; seed <= 106; seed++) {
-      const s = play([...seats], seed);
-      if (s.winner !== null) wins[seats[s.winner]]++;
-    }
-    console.log('very hard vs hard', wins);
-    expect(wins.veryhard).toBeGreaterThan(wins.hard);
-  }, 300000);
+  it('cloneState copies deeply', async () => {
+    const { cloneState } = await import('./rules');
+    const s = newGame(Array.from({ length: 2 }, () => ({ human: false, ai: 'normal' as const })), { size: 'small', rules: 'multi', specialTiles: true }, 5);
+    const land = s.tiles.findIndex((t) => t.land && !t.terrain);
+    s.tiles[land].special = 'archer';
+    expect(s.tiles.some((t) => t.terrain)).toBe(true);
+    const c = cloneState(s);
+    c.tiles[0].owner = 99;
+    c.players[0].out = !c.players[0].out;
+    expect(s.tiles[0].owner).not.toBe(99);
+    expect(s.players[0].out).not.toBe(c.players[0].out);
+    expect(cloneState(s)).toEqual(s);
+  });
+
 });
 
 
