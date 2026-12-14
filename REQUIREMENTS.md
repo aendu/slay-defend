@@ -34,7 +34,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 | 18 | Start screen | Full-screen layout: blue hero with the castle app icon, title and ⚙; a light sheet below with players, Game settings with a summary of the options, and Start game at the bottom. |
 | 19 | About & install | Tapping the app icon opens About: short description, "Read the rules" link, "Install as app" (browser install prompt, or Add-to-Home-Screen instructions on iPhone), Close, and "Made with love by Kramer Künstler". The site has a web manifest, home-screen icons and an offline service worker. |
 | 20 | Buy menus | Instead of tapping through options, the Units and Buildings buttons each open a small menu to pick from (units 1–4 can be bought outright; under the multi-unit rules specials sit below a divider). |
-| 21 | Rule sets | Game settings has a **Rules** choice: *Classic* (default; the 1.0 game) or *Multi unit* (special units Scout, Guard, Raider; Peasant and Militia move 3 tiles; trees spread with a 75% chance). Stored in the save; older saves load as Classic. |
+| 21 | Rule sets | Game settings has a **Rules** choice: *Classic* (default; the 1.0 game) or *Multi unit* (special units Scout, Raider, Guard, Archer, Catapult, and upgrades; Peasant and Militia move 3 tiles; trees spread with a 75% chance). Stored in the save; older saves load as Classic. |
 | 22 | Map shape | Islands are more fractured: bays cut into the coast, small lakes inland, then the land is trimmed back along the coast to the usual size (about 68% of the inner area). The island always stays one connected piece. |
 | 23 | Special tiles | Game settings toggle **Special tiles** (default off). Scatters *forts* (~4% of land: +1 defence to the unit or building on it, which also covers its neighbours), *fields* (~7%: +1 income, +2 more with a hut on it, nothing under a tree) and *gold mines* (~2.5%: +5 income while a unit stands on it at the start of the turn). At least one of each; fields and mines start without trees. Works with both rule sets. |
 | 8 | Defaults | 6 players total, 1 human + 5 AI; map size and all map options random (decision 17). Adjustable in setup. |
@@ -96,9 +96,13 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 - **[Must]** Two buy buttons, *Units* and *Buildings*. Each opens a small menu that lists every option with its price and a short description (units: strength and wage; specials below a divider); unaffordable ones are greyed out. Picking one puts it in hand; the button then shows the held item and its price, and opening the menu again swaps it. A tap on the map closes an open menu.
 - **[Multi-unit rules]** Special units, bought from the lower part of the Units menu (hidden under Classic rules). They are bought as they are and never merge.
   - *Scout* (15, wage 3): attack 1, defence 1, moves 8 tiles.
-  - *Guard* (24, wage 10): defence 3, can't attack, moves only 2 tiles.
-  - *Raider* (40, wage 20): attack 4, defence 1.
-  - AI: Normal and Hard hire a raider to break a strength-3 defence around a capital, castle, tower or hut, and a guard when their capital or huts could be taken next turn; Very hard considers all three in its search; Easy hires none.
+  - *Raider* (40, wage 20): attack 4, defence 1, moves 8 tiles.
+  - *Guard* (24, wage 4): defence 3, can't attack, moves only 2 tiles.
+  - *Archer* (20, wage 6): shoots 2 tiles far (over land and water) with strength 2; defence 0; moves 3 tiles.
+  - *Catapult* (45, wage 16): shoots 3 tiles far with strength 5; defence 0; moves 2 tiles.
+  - Shooting: hits a unit or building (capital, tower, castle, hut) whose defence is lower than the shot's strength. A unit dies and leaves a grave; a building is destroyed (a capital loses its money and is rebuilt elsewhere). The tile stays the enemy's; the shooter stays where it is and has used its move. Archers and catapults never capture tiles.
+  - *Upgrades*: select a unit on the board and open Units. Peasant → scout, guard or archer; scout → raider; archer → catapult. Price = 1.2 × the new unit's price − what the old unit cost (peasant 10), so the total is about 20% more than buying directly. The unit keeps its move state.
+  - AI: Normal and Hard hire a raider to break a strength-3 defence around a capital, castle, tower or hut, a catapult for a defence of 4 within 3 tiles, and a guard when their capital or huts could be taken next turn; they shoot when they can. Very hard considers every special unit and upgrade in its search. Easy hires none.
 - **[Must]** Huts: +4 income per round, no defence, no upkeep. Cost 12 + 2 per existing hut in the territory. Must be placed on an empty tile next to the territory's capital or another of its huts.
 - **[Should]** Show a projected income/upkeep preview before buying or merging ("+12 → −4 next turn").
 

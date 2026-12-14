@@ -2,11 +2,11 @@ import { nextAction } from './game/ai';
 import { boardSize, hexCenter } from './game/hex';
 import { DEFAULT_OPTIONS, GameOptions, MAX_REGIONS, MAX_REGIONS_ANY, newGame, OrRandom } from './game/mapgen';
 import {
-  allTerritories, apply, buildCost, defence, handTargets, handValue, handWage, idleUnits, income, isLegal, targetsFrom, territoryOf, upkeep, isMulti,
+  allTerritories, apply, buildCost, defence, handTargets, handValue, handWage, idleUnits, income, isLegal, targetsFrom, territoryOf, upkeep, isMulti, upgradePrice,
 } from './game/rules';
 import {
   Action, AiLevel, Building, CASTLE_COST, CASTLE_DEFENCE, GameState, HUT_BASE_COST, HUT_COST_STEP, HUT_INCOME, MOVE_RANGE, UNIT_RANGE, PEASANT_COST, TargetKind, TOWER_COST, TOWER_DEFENCE, TREE_BONUS,
-  FIELD_HUT_INCOME, FIELD_INCOME, FORT_BONUS, MINE_INCOME, Ruleset, RULESET_NAMES, Special, Terrain, TERRAIN_NAMES, SPECIAL_ORDER, SPECIALS, UNIT_NAMES, WAGES,
+  FIELD_HUT_INCOME, FIELD_INCOME, FORT_BONUS, MINE_INCOME, Ruleset, RULESET_NAMES, Special, Terrain, TERRAIN_NAMES, SPECIAL_ORDER, SPECIALS, UNIT_NAMES, UPGRADE_MARKUP, UPGRADES, WAGES,
 } from './game/types';
 import { appIconSvg, iconSvg, renderBoard, S, terrainIconSvg } from './ui/render';
 import { defaultTribes, loadSettings, saveSettings, Settings } from './ui/settings';
@@ -126,6 +126,31 @@ let buyMenu: 'unit' | 'build' | null = null;
 
 interface MenuItem { icon: string; name: string; info: string; cost: number; action: Action; current: boolean }
 
+/** Short description of each special unit, for the menu. */
+const SPECIAL_INFO: Record<Special, string> = {
+  scout: `Moves ${SPECIALS.scout.range} tiles · Strength ${SPECIALS.scout.attack}`,
+  raider: `Moves ${SPECIALS.raider.range} · Attack ${SPECIALS.raider.attack} · Defence ${SPECIALS.raider.defence}`,
+  guard: `Defence ${SPECIALS.guard.defence} · Can't attack · Moves ${SPECIALS.guard.range}`,
+  archer: `Shoots ${SPECIALS.archer.shot} tiles far · Attack ${SPECIALS.archer.attack} · Defence ${SPECIALS.archer.defence}`,
+  catapult: `Shoots ${SPECIALS.catapult.shot} tiles far · Attack ${SPECIALS.catapult.attack} · Defence ${SPECIALS.catapult.defence}`,
+};
+
+/** Upgrades on offer for the selected unit on the board (multi-unit rules). */
+function upgradeItems(g: GameState): MenuItem[] {
+  if (selectedUnit === null) return [];
+  const t = g.tiles[selectedUnit];
+  const from = t.special ?? (t.unit === 1 ? 'peasant' : null);
+  if (!from) return [];
+  return UPGRADES[from].flatMap((k) => {
+    const price = upgradePrice(g, selectedUnit!, k);
+    return price === null ? [] : [{
+      icon: iconSvg('unit', 1, k), name: `${t.special ? SPECIALS[t.special].name : 'Peasant'} → ${SPECIALS[k].name}`,
+      info: `${SPECIAL_INFO[k]} · Wage ${SPECIALS[k].wage}`, cost: price,
+      action: { t: 'upgrade', at: selectedUnit!, kind: k } as Action, current: false,
+    }];
+  });
+}
+
 /** Everything the Units menu offers: the four normal units, then the special ones. */
 function unitItems(g: GameState, cap: number): { normal: MenuItem[]; special: MenuItem[] } {
   const h = g.hand?.cap === cap && g.hand.kind === 'unit' ? g.hand : null;
@@ -133,13 +158,8 @@ function unitItems(g: GameState, cap: number): { normal: MenuItem[]; special: Me
     icon: iconSvg('unit', n), name: UNIT_NAMES[n], info: `Strength ${n} · Wage ${WAGES[n]}`,
     cost: n * PEASANT_COST, action: { t: 'buyUnit', cap, strength: n } as Action, current: !!h && !h.special && h.strength === n,
   }));
-  const info: Record<Special, string> = {
-    scout: `Moves ${SPECIALS.scout.range} tiles · Strength ${SPECIALS.scout.attack}`,
-    guard: `Defence ${SPECIALS.guard.defence} · Can't attack`,
-    raider: `Attack ${SPECIALS.raider.attack} · Defence ${SPECIALS.raider.defence}`,
-  };
   const special = SPECIAL_ORDER.map((k) => ({
-    icon: iconSvg('unit', 1, k), name: SPECIALS[k].name, info: `${info[k]} · Wage ${SPECIALS[k].wage}`,
+    icon: iconSvg('unit', 1, k), name: SPECIALS[k].name, info: `${SPECIAL_INFO[k]} · Wage ${SPECIALS[k].wage}`,
     cost: SPECIALS[k].cost, action: { t: 'hire', cap, kind: k } as Action, current: h?.special === k,
   }));
   return { normal, special };
@@ -197,9 +217,11 @@ function renderPanel() {
   if (buyMenu === 'unit') {
     const { normal, special } = unitItems(g, cap);
     const multi = isMulti(g);
-    items = multi ? [...normal, ...special] : normal;
-    html = normal.map(row).join('') + (multi ? '<div class="sep">Special units · never merge</div>' +
-      special.map((it, k) => row(it, k + normal.length)).join('') : '');
+    const ups = multi ? upgradeItems(g) : [];
+    items = [...ups, ...normal, ...(multi ? special : [])];
+    html = (ups.length ? '<div class="sep">Upgrade the selected unit</div>' + ups.map(row).join('') + '<div class="sep">Buy</div>' : '') +
+      normal.map((it, k) => row(it, k + ups.length)).join('') + (multi ? '<div class="sep">Special units · never merge</div>' +
+      special.map((it, k) => row(it, k + ups.length + normal.length)).join('') : '');
   } else {
     items = buildItems(g, cap);
     html = items.map(row).join('');
@@ -447,7 +469,7 @@ function dispatch(a: Action) {
 
   if (a.t === 'move' || a.t === 'place') {
     const kind = a.t === 'move' ? targetsFrom(before, a.from).get(a.to) : handTargets(before).get(a.to);
-    if (kind === 'attack') buzz(25);
+    if (kind === 'attack' || kind === 'shoot') buzz(25);
     selectedUnit = null;
     anchor = a.to;
     // Keep the unit selected if it can still act (moved or merged inside its territory).
@@ -666,7 +688,7 @@ function showGameSettings() {
     <div class="label">Rules</div>
     <div class="seg">${rules}</div>
     <div class="hint">${o.rules === 'multi'
-      ? 'Adds scouts, guards and raiders. Peasants and militia move only 3 tiles, trees spread a bit slower.'
+      ? 'Adds scouts, raiders, guards, archers and catapults, and upgrades. Peasants and militia move only 3 tiles, trees spread a bit slower.'
       : 'The original game: peasant to knight, every unit moves 4 tiles.'}</div>
     <label class="toggle" style="margin-top: 8px"><input type="checkbox" id="gs-tiles" ${o.specialTiles ? 'checked' : ''}>
       <span>Special tiles <span class="hint">— forts, fields and gold mines</span></span></label>
@@ -798,7 +820,9 @@ function showRules(back: () => void) {
       <h3>Multi unit rules</h3>
       <p class="hint">Choose them under Game settings before starting a game.</p>
       <ul>
-        <li><b>Special units</b> are in the lower part of the Units menu. They never merge. A <b>scout</b> moves ${SPECIALS.scout.range} tiles. A <b>guard</b> defends at ${SPECIALS.guard.defence} but can't attack and moves only ${SPECIALS.guard.range} tiles. A <b>raider</b> attacks at ${SPECIALS.raider.attack} but defends only at ${SPECIALS.raider.defence}.</li>
+        <li><b>Special units</b> are in the lower part of the Units menu. They never merge. A <b>scout</b> moves ${SPECIALS.scout.range} tiles. A <b>raider</b> also moves ${SPECIALS.raider.range} tiles and attacks at ${SPECIALS.raider.attack}, but defends only at ${SPECIALS.raider.defence}. A <b>guard</b> defends at ${SPECIALS.guard.defence} but can't attack and moves only ${SPECIALS.guard.range} tiles.</li>
+        <li><b>Archers</b> and <b>catapults</b> shoot instead of attacking: an archer hits a unit or building up to ${SPECIALS.archer.shot} tiles away with strength ${SPECIALS.archer.attack}, a catapult up to ${SPECIALS.catapult.shot} tiles away with strength ${SPECIALS.catapult.attack}, over land and water. What is hit is destroyed (a unit leaves a grave), but the tile stays the enemy's. Shooting is the unit's move. Both defend at 0.</li>
+        <li><b>Upgrades:</b> tap a unit, then open Units. A peasant can become a scout, guard or archer; a scout a raider; an archer a catapult. An upgrade costs about ${Math.round((UPGRADE_MARKUP - 1) * 100)}% more in total than buying the unit directly.</li>
         <li>Peasants and militia move only <b>${UNIT_RANGE[1]} tiles</b>.</li>
         <li>Trees spread only with a <b>3 in 4</b> chance per tile.</li>
       </ul>
@@ -808,9 +832,7 @@ function showRules(back: () => void) {
         <tr><td>${iconSvg('unit', 2)} Militia</td><td>2</td><td>6</td></tr>
         <tr><td>${iconSvg('unit', 3)} Swordsman</td><td>3</td><td>18</td></tr>
         <tr><td>${iconSvg('unit', 4)} Knight</td><td>4</td><td>54</td></tr>
-        <tr><td>${iconSvg('unit', 1, 'scout')} Scout (${SPECIALS.scout.cost})</td><td>${SPECIALS.scout.attack || '–'} / ${SPECIALS.scout.defence}</td><td>${SPECIALS.scout.wage}</td></tr>
-        <tr><td>${iconSvg('unit', 1, 'guard')} Guard (${SPECIALS.guard.cost})</td><td>${SPECIALS.guard.attack || '–'} / ${SPECIALS.guard.defence}</td><td>${SPECIALS.guard.wage}</td></tr>
-        <tr><td>${iconSvg('unit', 1, 'raider')} Raider (${SPECIALS.raider.cost})</td><td>${SPECIALS.raider.attack || '–'} / ${SPECIALS.raider.defence}</td><td>${SPECIALS.raider.wage}</td></tr>
+        ${SPECIAL_ORDER.map((k) => `<tr><td>${iconSvg('unit', 1, k)} ${SPECIALS[k].name} (${SPECIALS[k].cost})</td><td>${SPECIALS[k].attack || '–'} / ${SPECIALS[k].defence}</td><td>${SPECIALS[k].wage}</td></tr>`).join('')}
         <tr><td>${iconSvg('tower')} Tower (${TOWER_COST})</td><td>${TOWER_DEFENCE}</td><td>0</td></tr>
         <tr><td>${iconSvg('castle')} Castle (${CASTLE_COST})</td><td>${CASTLE_DEFENCE}</td><td>0</td></tr>
         <tr><td>${iconSvg('hut')} Hut (${HUT_BASE_COST}+)</td><td>0</td><td>+${HUT_INCOME}</td></tr>

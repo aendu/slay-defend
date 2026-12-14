@@ -75,6 +75,23 @@ function specialGlyph(kind: Special): string {
       `<path d="M0.5,-3.5 H10 V2.5 Q10,8 5.25,10.5 Q0.5,8 0.5,2.5 Z" fill="#3f6e9c" ${UNIT_ST}/>` +
       '<path d="M5.25,-3 V9.6 M1,1.5 H9.5" stroke="#f2c94c" stroke-width="1.6"/>';
   }
+  if (kind === 'archer') {
+    const x = -2.5;
+    return body(x, '#8a9a5b') +
+      `<path d="M${x - 4},-5 Q${x - 4.6},-12.4 ${x},-11.8 Q${x + 4.6},-12.4 ${x + 4},-5 Q${x},-8.4 ${x - 4},-5 Z" fill="#55633a" ${UNIT_ST}/>` +
+      stroke('M7,-11 L7,9', INK, 0.8) + // string
+      outlined('M7,-11 Q13.5,-1 7,9', '#8a5a30', 1.8, 1.2) + // bow
+      stroke('M1.5,-1 H11.5', INK, 1.1) +
+      `<path d="M11.5,-2.6 L14,-1 L11.5,0.6 Z" fill="${INK}"/>`;
+  }
+  if (kind === 'catapult') {
+    return `<path d="M-1,3 L2.5,-5 L6,3" fill="none" stroke="${INK}" stroke-width="3.2" stroke-linejoin="round"/>` +
+      `<path d="M-1,3 L2.5,-5 L6,3" fill="none" stroke="#a0703c" stroke-width="1.8" stroke-linejoin="round"/>` +
+      outlined('M-9,-9 L8,-3', '#8a5a30', 2.2, 1.2) + // throwing arm
+      `<circle cx="-9.6" cy="-10" r="3.2" fill="#a9a397" ${UNIT_ST}/>` + // stone
+      `<rect x="-12" y="2" width="24" height="4.2" rx="1" fill="#a0703c" ${UNIT_ST}/>` +
+      `<circle cx="-7" cy="8.2" r="3.2" fill="#6b4a2a" ${UNIT_ST}/><circle cx="7" cy="8.2" r="3.2" fill="#6b4a2a" ${UNIT_ST}/>`;
+  }
   const x = -2;
   return body(x, '#c8553d') + helmet(x, -6.6) +
     stroke(`M${x - 3.6},-8 Q${x - 6.5},-9 ${x - 6},-12.5 M${x + 3.6},-8 Q${x + 6.5},-9 ${x + 6},-12.5`, INK, 3) +
@@ -130,6 +147,8 @@ const HUT =
   '<path d="M-10,10 C-10,-3 -6,-10 0,-10 C6,-10 10,-3 10,10 Z" fill="#e0b85a" stroke="#1b2631" stroke-width="1.8" stroke-linejoin="round"/>' +
   '<path d="M-8.5,1 Q0,-2 8.5,1 M-9.6,5.5 Q0,3 9.6,5.5 M-5.5,-6 Q0,-8 5.5,-6" stroke="#8a6420" stroke-width="1" fill="none"/>' +
   '<path d="M-3,10 V6 A3,3 0 0 1 3,6 V10 Z" fill="#1b2631"/>';
+/** Trees are drawn a little smaller than the other glyphs. */
+const TREE_SCALE = 0.82;
 const PINE = '<path d="M0,-11 L8,4 H-8 Z" fill="#3a8656" stroke="#123722" stroke-width="1.3"/>' +
   '<path d="M0,-4 L10,10 H-10 Z" fill="#459462" stroke="#123722" stroke-width="1.3"/>';
 const PALM_LEAVES = 'M0,-4 Q-6,-10 -12,-4 M0,-4 Q6,-10 12,-4 M0,-4 Q-4,-12 -2,-13 M0,-4 Q4,-12 3,-13 M0,-4 Q-8,-3 -10,3 M0,-4 Q8,-3 10,3';
@@ -249,8 +268,8 @@ export function renderBoard(s: GameState, v: View): string {
     } else if (t.feature === 'tower') g = TOWER;
     else if (t.feature === 'castle') g = CASTLE;
     else if (t.feature === 'hut') g = HUT;
-    else if (t.feature === 'pine') g = PINE;
-    else if (t.feature === 'palm') g = PALM;
+    else if (t.feature === 'pine') g = `<g transform="scale(${TREE_SCALE})">${PINE}</g>`;
+    else if (t.feature === 'palm') g = `<g transform="scale(${TREE_SCALE})">${PALM}</g>`;
     else if (t.feature === 'grave') g = GRAVE;
     if (g) parts.push(`<g class="glyph" transform="translate(${f(x)},${f(y)})">${g}</g>`);
   });
@@ -258,7 +277,11 @@ export function renderBoard(s: GameState, v: View): string {
   // Targets and selection.
   for (const [i, kind] of v.targets) {
     const [x, y] = hexCenter(i, s.w, S);
-    if (kind === 'attack') {
+    if (kind === 'shoot') {
+      // Crosshair: the target is hit from afar.
+      parts.push(`<g class="hl target" transform="translate(${f(x)},${f(y)})" stroke="#e53935" fill="none">` +
+        `<circle r="10" stroke-width="2.6"/><path d="M-14,0 H-6 M6,0 H14 M0,-14 V-6 M0,6 V14" stroke-width="2.2" stroke-linecap="round"/></g>`);
+    } else if (kind === 'attack') {
       // A small red dot; on a tile with something on it, drop it below so the unit/building stays visible.
       const t = s.tiles[i];
       const dy = t.unit || t.feature ? 12 : 0;

@@ -52,7 +52,7 @@ export const FIELD_HUT_INCOME = 2;
 export const MINE_INCOME = 5;
 
 /** Units that are bought as they are and never merge. */
-export type Special = 'scout' | 'guard' | 'raider';
+export type Special = 'scout' | 'raider' | 'guard' | 'archer' | 'catapult';
 
 export interface SpecialStats {
   name: string;
@@ -63,14 +63,28 @@ export interface SpecialStats {
   defence: number;
   /** Tiles it may move per turn. */
   range: number;
+  /** Ranged units: how far (in tiles, over anything) they shoot. They never capture tiles. */
+  shot?: number;
 }
 
-export const SPECIAL_ORDER: Special[] = ['scout', 'guard', 'raider'];
+export const SPECIAL_ORDER: Special[] = ['scout', 'raider', 'guard', 'archer', 'catapult'];
 export const SPECIALS: Record<Special, SpecialStats> = {
   scout: { name: 'Scout', cost: 15, wage: 3, attack: 1, defence: 1, range: 8 },
-  guard: { name: 'Guard', cost: 24, wage: 10, attack: 0, defence: 3, range: 2 },
-  raider: { name: 'Raider', cost: 40, wage: 20, attack: 4, defence: 1, range: 4 },
+  raider: { name: 'Raider', cost: 40, wage: 20, attack: 4, defence: 1, range: 8 },
+  guard: { name: 'Guard', cost: 24, wage: 4, attack: 0, defence: 3, range: 2 },
+  archer: { name: 'Archer', cost: 20, wage: 6, attack: 2, defence: 0, range: 3, shot: 2 },
+  catapult: { name: 'Catapult', cost: 45, wage: 16, attack: 5, defence: 0, range: 2, shot: 3 },
 };
+
+/** What a unit on the board can be upgraded to: a peasant to an entry special unit, and so on. */
+export const UPGRADES: Record<'peasant' | Special, Special[]> = {
+  peasant: ['scout', 'guard', 'archer'],
+  scout: ['raider'],
+  archer: ['catapult'],
+  raider: [], guard: [], catapult: [],
+};
+/** An upgrade costs this much more, in total, than buying the unit directly. */
+export const UPGRADE_MARKUP = 1.2;
 
 /** A bought unit or building that has not been placed yet. */
 export interface Hand {
@@ -105,11 +119,13 @@ export type Action =
   | { t: 'buyUnit'; cap: number; strength?: number }
   | { t: 'build'; cap: number; kind: Building }
   | { t: 'hire'; cap: number; kind: Special }
+  /** Turn the unit on tile `at` (a peasant, scout or archer) into a special unit, paid by its capital. */
+  | { t: 'upgrade'; at: number; kind: Special }
   | { t: 'place'; to: number }
   | { t: 'cancelHand' }
   | { t: 'endTurn' };
 
-export type TargetKind = 'move' | 'merge' | 'chop' | 'attack' | 'build';
+export type TargetKind = 'move' | 'merge' | 'chop' | 'attack' | 'shoot' | 'build';
 
 export const PEASANT_COST = 10;
 export const TOWER_COST = 15;

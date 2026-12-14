@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { nextAction } from './ai';
 import { neighbors } from './hex';
 import { DEFAULT_OPTIONS, MAP_SIZES, newGame } from './mapgen';
-import { allTerritories, apply, defence, handTargets, hutCost, income, startTurn, targetsFrom } from './rules';
-import { AiLevel, GameState, Ruleset, Tile } from './types';
+import { allTerritories, apply, defence, handTargets, hutCost, income, startTurn, targetsFrom, upgradePrice } from './rules';
+import { AiLevel, GameState, Ruleset, Special, SPECIALS, Tile } from './types';
 
 /** Builds a w×h all-land board from a row-per-line string of owner digits ('.' = water). */
 function board(rows: string[], rules: Ruleset = 'classic'): GameState {
@@ -560,4 +560,84 @@ describe('special tiles', () => {
     }
     expect(manned).toBeGreaterThan(0);
   }, 120000);
+});
+
+describe('ranged units and upgrades', () => {
+  /** Player 0 owns columns 0–7 (capital at 0,0), player 1 column 8 (capital at 8,0). */
+  function field(money = 100) {
+    const s = board(['000000001', '000000001', '000000001'], 'multi');
+    s.tiles[idx(s, 0, 0)].feature = 'capital';
+    s.tiles[idx(s, 0, 0)].money = money;
+    s.tiles[idx(s, 8, 0)].feature = 'capital';
+    return s;
+  }
+  const put = (s: GameState, c: number, r: number, special: Special) => {
+    const t = s.tiles[idx(s, c, r)];
+    t.unit = 1;
+    t.special = special;
+    return idx(s, c, r);
+  };
+
+  it('an archer shoots 2 tiles, kills the unit and leaves the tile to its owner', () => {
+    const s = field();
+    const enemy = idx(s, 8, 1);
+    s.tiles[enemy].unit = 1;
+    const archer = put(s, 6, 1, 'archer');
+    expect(targetsFrom(s, archer).get(enemy)).toBe('shoot');
+    const after = apply(s, { t: 'move', from: archer, to: enemy });
+    expect(after.tiles[enemy]).toMatchObject({ unit: 0, owner: 1, feature: 'grave' });
+    expect(after.tiles[archer]).toMatchObject({ unit: 1, special: 'archer', acted: true });
+    // Three tiles away is out of reach.
+    const far = field();
+    far.tiles[enemy].unit = 1;
+    expect(targetsFrom(far, put(far, 5, 1, 'archer')).has(enemy)).toBe(false);
+  });
+
+  it('a catapult shoots 3 tiles at strength 5 and knocks down a castle', () => {
+    const s = field();
+    const castle = idx(s, 8, 2);
+    s.tiles[castle].feature = 'castle';
+    const cat = put(s, 5, 2, 'catapult');
+    expect(targetsFrom(s, cat).get(castle)).toBe('shoot');
+    expect(apply(s, { t: 'move', from: cat, to: castle }).tiles[castle]).toMatchObject({ feature: null, owner: 1 });
+    // An archer (strength 2) can't hurt a castle (defence 3).
+    const s2 = field();
+    s2.tiles[castle].feature = 'castle';
+    expect(targetsFrom(s2, put(s2, 7, 2, 'archer')).has(castle)).toBe(false);
+  });
+
+  it('archers and catapults defend at 0 and never capture', () => {
+    const s = field();
+    const archer = put(s, 7, 1, 'archer');
+    s.tiles[idx(s, 0, 0)].feature = null; // no capital nearby to protect it
+    expect(defence(s, archer)).toBe(0);
+    expect([...targetsFrom(s, archer).values()]).not.toContain('attack');
+  });
+
+  it('the raider moves 8 tiles and the guard costs 4 a turn', () => {
+    expect(SPECIALS.raider.range).toBe(8);
+    expect(SPECIALS.guard).toMatchObject({ cost: 24, wage: 4 });
+  });
+
+  it('upgrades cost about 20% more in total and follow the paths', () => {
+    const s = field(100);
+    const at = idx(s, 3, 1);
+    s.tiles[at].unit = 1;
+    expect(upgradePrice(s, at, 'scout')).toBe(Math.round(15 * 1.2 - 10)); // 8
+    expect(upgradePrice(s, at, 'archer')).toBe(Math.round(20 * 1.2 - 10)); // 14
+    expect(upgradePrice(s, at, 'raider')).toBe(null); // a peasant goes through the scout first
+    let u = apply(s, { t: 'upgrade', at, kind: 'scout' });
+    expect(u.tiles[at]).toMatchObject({ unit: 1, special: 'scout' });
+    expect(u.tiles[idx(s, 0, 0)].money).toBe(92);
+    u = apply(u, { t: 'upgrade', at, kind: 'raider' });
+    expect(u.tiles[at].special).toBe('raider');
+    expect(u.tiles[idx(s, 0, 0)].money).toBe(92 - Math.round(40 * 1.2 - 15));
+    // Militia can't be upgraded, and nothing works under classic rules.
+    const m = field(100);
+    m.tiles[at].unit = 2;
+    expect(upgradePrice(m, at, 'scout')).toBe(null);
+    const c = { ...field(100), rules: 'classic' as const };
+    c.tiles[at].unit = 1;
+    expect(apply(c, { t: 'upgrade', at, kind: 'scout' })).toBe(c);
+  });
 });

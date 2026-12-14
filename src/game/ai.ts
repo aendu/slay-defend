@@ -1,9 +1,9 @@
 import {
-  allTerritories, apply, attackOf, defence, handTargets, handValue, hutCost, hutSpots, income, isLegal, nb, targetsFrom, territoryOf,
+  allTerritories, apply, attackOf, defence, gridSteps, handTargets, handValue, hutCost, hutSpots, income, isLegal, nb, targetsFrom, territoryOf,
   unitTargets, upkeep,
 } from './rules';
 import {
-  Action, AiLevel, CASTLE_COST, GameState, PEASANT_COST, SPECIAL_ORDER, SPECIALS, TargetKind, Tile, TOWER_COST, WAGES,
+  Action, AiLevel, CASTLE_COST, GameState, PEASANT_COST, SPECIAL_ORDER, SPECIALS, TargetKind, Tile, TOWER_COST, UPGRADES, WAGES,
 } from './types';
 
 /** What each AI level is allowed / inclined to do. */
@@ -143,7 +143,8 @@ function bestTarget(
         const a: Action = from === null ? { t: 'place', to } : { t: 'move', from, to };
         score = 10 + Math.max(0, lookaheadScore(s, a, to)) + 0.1 * attackScore(s, to, p, terr, prof);
       } else score = 10 + attackScore(s, to, p, terr, prof);
-    } else if (kind === 'chop') score = 5;
+    } else if (kind === 'shoot') score = 10 + attackScore(s, to, p, terr, prof);
+    else if (kind === 'chop') score = 5;
     // Man an empty gold mine of ours (unless this unit already sits on one).
     else if (kind === 'move' && s.tiles[to].terrain === 'mine' && (from === null || s.tiles[from].terrain !== 'mine')) score = 7;
     if (score > 0 && (!best || score > best.score)) best = { to, kind, score };
@@ -183,6 +184,17 @@ export function nextAction(s: GameState): Action {
     if (s.hand.special === 'guard') {
       const spot = guardSpot(s, terrList, p, [...targets].filter(([, k]) => k === 'move').map(([i]) => i));
       return spot >= 0 ? { t: 'place', to: spot } : { t: 'cancelHand' };
+    }
+    const shot = s.hand.special ? SPECIALS[s.hand.special].shot : undefined;
+    if (shot) {
+      // A shooter defends at 0: put it away from the border, but with something to hit in range.
+      const spots = [...targets].filter(([i, k]) => k === 'move' && !nb(s, i).some((n) => s.tiles[n].land && s.tiles[n].owner !== p));
+      const inRange = spots.find(([i]) => [...gridSteps(s, i, shot)].some(([n]) => {
+        const t = s.tiles[n];
+        return t.land && t.owner >= 0 && t.owner !== p && (t.unit > 0 || t.feature === 'tower' || t.feature === 'castle' || t.feature === 'capital' || t.feature === 'hut');
+      }));
+      const to = (inRange ?? spots[0])?.[0];
+      return to !== undefined ? { t: 'place', to } : { t: 'cancelHand' };
     }
     const best = bestTarget(s, targets, p, terr, prof, s.hand.strength, null);
     if (best?.kind !== 'attack' && !s.hand.special) {
@@ -249,6 +261,17 @@ export function nextAction(s: GameState): Action {
       }));
       if (prize && money >= raider.cost && money - raider.cost + projected(s, terr.tiles, raider.wage, 1) >= 0) {
         const a: Action = { t: 'hire', cap: terr.cap, kind: 'raider' };
+        if (isLegal(s, a)) return a;
+      }
+      // Something worth taking sits behind a defence of 4 (fort, or castle on a fort): a catapult can still hit it.
+      const catapult = SPECIALS.catapult;
+      const fortified = terr.tiles.some((i) => [...gridSteps(s, i, catapult.shot!)].some(([n]) => {
+        const t = s.tiles[n];
+        return t.land && t.owner !== p && t.owner >= 0 && (t.unit > 0 || t.feature === 'castle' || t.feature === 'tower' || t.feature === 'capital')
+          && defence(s, n) === 4;
+      }));
+      if (fortified && money >= catapult.cost && money - catapult.cost + projected(s, terr.tiles, catapult.wage, 0) >= 0) {
+        const a: Action = { t: 'hire', cap: terr.cap, kind: 'catapult' };
         if (isLegal(s, a)) return a;
       }
       // The capital or huts can be taken next turn: post a guard next to them.
@@ -455,6 +478,16 @@ function veryHardAction(s: GameState): Action {
       for (const [to, kind] of targetsFrom(s, i)) {
         if (kind === 'move' && !front.has(to) && !s.tiles[to].terrain) continue;
         consider({ t: 'move', from: i, to }, evaluate(apply(s, { t: 'move', from: i, to }), p));
+      }
+      // Upgrades, valued by the best thing the upgraded unit can then do.
+      const x = s.tiles[i];
+      if (!x.unit || x.acted) continue;
+      for (const kind of UPGRADES[x.special ?? (x.unit === 1 ? 'peasant' : 'raider')]) {
+        const up = apply(s, { t: 'upgrade', at: i, kind });
+        if (up === s) continue;
+        let v = evaluate(up, p);
+        for (const [to] of targetsFrom(up, i)) v = Math.max(v, evaluate(apply(up, { t: 'move', from: i, to }), p));
+        consider({ t: 'upgrade', at: i, kind }, v);
       }
     }
     if (terr.cap < 0) continue;

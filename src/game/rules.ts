@@ -2,7 +2,7 @@ import { neighbors, neighborsDir } from './hex';
 import {
   Action, Building, CAPITAL_DEFENCE, CASTLE_COST, CASTLE_DEFENCE, GameState, Hand, HUT_BASE_COST, HUT_COST_STEP,
   HUT_INCOME, MAX_STRENGTH, MOVE_RANGE, UNIT_RANGE,
-  FIELD_HUT_INCOME, FIELD_INCOME, FORT_BONUS, MINE_INCOME, PEASANT_COST, Special, SPECIALS, TargetKind, Tile, TOWER_COST, TOWER_DEFENCE, TREE_BONUS, TREE_GROW_CHANCE, WAGES,
+  FIELD_HUT_INCOME, FIELD_INCOME, FORT_BONUS, MINE_INCOME, PEASANT_COST, Special, UPGRADE_MARKUP, UPGRADES, SPECIALS, TargetKind, Tile, TOWER_COST, TOWER_DEFENCE, TREE_BONUS, TREE_GROW_CHANCE, WAGES,
 } from './types';
 
 export const nb = (s: GameState, i: number) => neighbors(i, s.w, s.h);
@@ -161,6 +161,18 @@ export function unitTargets(
     else if (isTree(t) || t.feature === 'grave') out.set(i, 'chop');
   }
   if (attack <= 0) return out;
+  const shot = special ? SPECIALS[special].shot : undefined;
+  if (shot) {
+    // Ranged units shoot from where they stand, over anything, at a unit or building.
+    if (from === null) return out;
+    for (const [n] of gridSteps(s, from, shot)) {
+      const tn = s.tiles[n];
+      if (!tn.land || tn.owner === owner || tn.owner < 0) continue;
+      const target = tn.unit > 0 || ['capital', 'tower', 'castle', 'hut'].includes(tn.feature ?? '');
+      if (target && defence(s, n) < attack) out.set(n, 'shoot');
+    }
+    return out;
+  }
   for (const i of terr) {
     if (!reach(i, range - 1)) continue; // the attack itself is the last step
     for (const n of nb(s, i)) {
@@ -170,6 +182,19 @@ export function unitTargets(
     }
   }
   return out;
+}
+
+/** Step counts from `from` to every tile within `max` steps, over land and water. */
+export function gridSteps(s: GameState, from: number, max: number): Map<number, number> {
+  const dist = new Map([[from, 0]]);
+  let frontier = [from];
+  for (let d = 1; d <= max && frontier.length; d++) {
+    const next: number[] = [];
+    for (const c of frontier) for (const n of nb(s, c)) if (!dist.has(n)) { dist.set(n, d); next.push(n); }
+    frontier = next;
+  }
+  dist.delete(from);
+  return dist;
 }
 
 /** Step counts from `from` to territory tiles, walking only through the territory, up to `max`. */
@@ -410,6 +435,35 @@ function landUnit(s: GameState, to: number, strength: number, kind: TargetKind, 
   }
 }
 
+/** A ranged hit on tile i: a unit there dies (leaving a grave), a building is knocked down. */
+function shoot(s: GameState, i: number) {
+  const t = s.tiles[i];
+  if (t.unit) {
+    clearUnit(t);
+    t.feature = 'grave';
+    t.acted = false;
+  } else {
+    const before = capitalSizes(s);
+    if (t.feature === 'capital') t.money = 0;
+    t.feature = null;
+    normalizeCapitals(s, before);
+  }
+  updatePlayers(s);
+}
+
+/**
+ * Price to upgrade the current player's unit on tile `at` to `kind`, or null if it can't be:
+ * the total paid ends up about UPGRADE_MARKUP times the direct price.
+ */
+export function upgradePrice(s: GameState, at: number, kind: Special): number | null {
+  const t = s.tiles[at];
+  if (!isMulti(s) || !t.unit || t.owner !== s.current) return null;
+  const from = t.special ?? (t.unit === 1 ? 'peasant' : null);
+  if (!from || !UPGRADES[from].includes(kind)) return null;
+  const paid = t.special ? SPECIALS[t.special].cost : PEASANT_COST;
+  return Math.round(SPECIALS[kind].cost * UPGRADE_MARKUP - paid);
+}
+
 /** Whether `a` is legal in state `s`. */
 export function isLegal(s: GameState, a: Action): boolean {
   if (s.winner !== null) return false;
@@ -432,6 +486,11 @@ export function isLegal(s: GameState, a: Action): boolean {
       if (!isMulti(s) || c.feature !== 'capital' || c.owner !== s.current || !SPECIALS[a.kind]) return false;
       const refund = s.hand?.cap === a.cap ? handValue(s.hand) : 0;
       return c.money + refund >= SPECIALS[a.kind].cost;
+    }
+    case 'upgrade': {
+      const price = upgradePrice(s, a.at, a.kind);
+      const cap = territoryOf(s, a.at).find((i) => s.tiles[i].feature === 'capital');
+      return !s.hand && price !== null && cap !== undefined && s.tiles[cap].money >= price;
     }
     case 'build': {
       const c = s.tiles[a.cap];
@@ -456,6 +515,11 @@ export function apply(prev: GameState, a: Action): GameState {
   switch (a.t) {
     case 'move': {
       const kind = targetsFrom(s, a.from).get(a.to)!;
+      if (kind === 'shoot') {
+        shoot(s, a.to);
+        s.tiles[a.from].acted = true;
+        break;
+      }
       const strength = s.tiles[a.from].unit;
       const special = s.tiles[a.from].special;
       clearUnit(s.tiles[a.from]);
@@ -478,9 +542,17 @@ export function apply(prev: GameState, a: Action): GameState {
     }
     case 'hire': {
       refundHand(s);
-      const { cost, defence } = SPECIALS[a.kind];
+      const { cost } = SPECIALS[a.kind];
       s.tiles[a.cap].money -= cost;
-      s.hand = { cap: a.cap, kind: 'unit', strength: defence, special: a.kind, cost };
+      // `strength` is only a marker for special units; their stats come from SPECIALS.
+      s.hand = { cap: a.cap, kind: 'unit', strength: 1, special: a.kind, cost };
+      break;
+    }
+    case 'upgrade': {
+      const cap = territoryOf(s, a.at).find((i) => s.tiles[i].feature === 'capital')!;
+      s.tiles[cap].money -= upgradePrice(s, a.at, a.kind)!;
+      s.tiles[a.at].special = a.kind;
+      s.tiles[a.at].unit = 1;
       break;
     }
     case 'build': {
