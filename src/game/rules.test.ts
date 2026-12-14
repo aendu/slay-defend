@@ -294,7 +294,7 @@ describe('map generation options', () => {
   });
 
   it('defaults: every option random, classic rules; a random size is one of the four', () => {
-    expect(DEFAULT_OPTIONS).toMatchObject({ size: 'random', trees: 'random', startMoney: 'random', regions: 'random', neutral: 'random', rules: 'classic' });
+    expect(DEFAULT_OPTIONS).toMatchObject({ size: 'random', trees: 'random', startMoney: 'random', regions: 'random', neutral: 'random', rules: 'classic', specialTiles: 'random' });
     const widths = new Set<number>();
     for (let seed = 1; seed <= 20; seed++) {
       const s = newGame(seats, {}, seed);
@@ -399,7 +399,7 @@ describe('AI levels', () => {
 
   it('cloneState copies deeply', async () => {
     const { cloneState } = await import('./rules');
-    const s = newGame(Array.from({ length: 2 }, () => ({ human: false, ai: 'normal' as const })), { size: 'small', rules: 'multi', specialTiles: true }, 5);
+    const s = newGame(Array.from({ length: 2 }, () => ({ human: false, ai: 'normal' as const })), { size: 'small', rules: 'multi', specialTiles: 2 }, 5);
     const land = s.tiles.findIndex((t) => t.land && !t.terrain);
     s.tiles[land].special = 'archer';
     expect(s.tiles.some((t) => t.terrain)).toBe(true);
@@ -553,11 +553,19 @@ describe('special tiles', () => {
     expect(income(s, [1])).toBe(6);
   });
 
-  it('are placed only when the option is on', () => {
+  it('follow the amount setting: none, few, some, a lot, random', () => {
     const seats = Array.from({ length: 4 }, () => ({ human: false }));
-    const off = newGame(seats, { size: 'medium' }, 4);
-    expect(off.tiles.some((t) => t.terrain)).toBe(false);
-    const on = newGame(seats, { size: 'medium', specialTiles: true }, 4);
+    const count = (amount: number | 'random') => newGame(seats, { size: 'medium', specialTiles: amount }, 4).tiles.filter((t) => t.terrain).length;
+    const [none, few, some, lots] = [0, 1, 2, 3].map(count);
+    expect(none).toBe(0);
+    expect(few).toBeGreaterThan(0);
+    expect(some).toBeGreaterThan(few);
+    expect(lots).toBeGreaterThan(some);
+    // A random amount is one of the four and doesn't change the island itself.
+    expect([none, few, some, lots]).toContain(count('random'));
+    const land = (amount: number | 'random') => newGame(seats, { size: 'medium', specialTiles: amount }, 4).tiles.map((t) => t.land).join();
+    expect(land('random')).toBe(land(0));
+    const on = newGame(seats, { size: 'medium', specialTiles: 2 }, 4);
     for (const kind of ['fort', 'field', 'mine'] as const) expect(on.tiles.some((t) => t.land && t.terrain === kind)).toBe(true);
     // Fields and mines start clear (only the first turn's tree spread can reach a few).
     const farm = on.tiles.filter((t) => t.terrain === 'mine' || t.terrain === 'field');
@@ -568,7 +576,7 @@ describe('special tiles', () => {
     let manned = 0;
     for (let seed = 1; seed <= 3; seed++) {
       const levels: AiLevel[] = ['easy', 'normal', 'hard', 'veryhard'];
-      let s = newGame(levels.map((ai) => ({ human: false, ai })), { size: 'small', specialTiles: true, rules: 'multi' }, seed);
+      let s = newGame(levels.map((ai) => ({ human: false, ai })), { size: 'small', specialTiles: 2, rules: 'multi' }, seed);
       let guard = 0;
       while (s.winner === null && s.turn < 60 && guard++ < 60000) {
         const next = apply(s, nextAction(s));

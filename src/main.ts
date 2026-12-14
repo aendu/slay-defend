@@ -1,6 +1,6 @@
 import { nextAction } from './game/ai';
 import { boardSize, hexCenter } from './game/hex';
-import { DEFAULT_OPTIONS, GameOptions, MAX_REGIONS, MAX_REGIONS_ANY, newGame, OrRandom } from './game/mapgen';
+import { DEFAULT_OPTIONS, GameOptions, MAX_REGIONS, MAX_REGIONS_ANY, newGame, OrRandom, TILE_AMOUNTS } from './game/mapgen';
 import {
   allTerritories, apply, buildCost, defence, handTargets, handValue, handWage, idleUnits, income, isLegal, targetsFrom, territoryOf, upkeep, isMulti, upgradePrice,
 } from './game/rules';
@@ -641,7 +641,6 @@ function showSetup() {
   showFullScreen(`
     <div class="start">
       <header class="start-hero">
-        <button id="gear" class="gear icon-btn" aria-label="Settings">⚙</button>
         <button id="app-icon" class="app-icon-btn" aria-label="About">${appIconSvg()}</button>
         <h1>Project Slay + Defend</h1>
         <div class="sub">Conquer the island, hex by hex.</div>
@@ -652,12 +651,13 @@ function showSetup() {
         <div class="start-actions">
           <button id="game-settings">Game settings</button>
           <div class="hint center">${optionsSummary()}</div>
+          <button id="visuals">Visuals</button>
           <button id="start" class="primary">Start game</button>
         </div>
       </section>
     </div>`);
   $('app-icon').onclick = () => showAbout(showSetup);
-  $('gear').onclick = () => showSettings(showSetup);
+  $('visuals').onclick = () => showVisuals(showSetup);
   $('game-settings').onclick = showGameSettings;
   overlay.querySelectorAll<HTMLButtonElement>('[data-seat]').forEach((b) => (b.onclick = () => {
     const p = +b.dataset.seat!;
@@ -681,7 +681,7 @@ const cap1 = (t: string) => t[0].toUpperCase() + t.slice(1);
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const regionsLabel = (r: number) => (r === 0 ? 'Scattered' : `${r} region${r === 1 ? '' : 's'} per tribe`);
 
-type SliderKey = 'trees' | 'startMoney' | 'regions' | 'neutral';
+type SliderKey = 'trees' | 'startMoney' | 'regions' | 'neutral' | 'specialTiles';
 
 /**
  * Game-settings sliders. Positions 0..max (in `step`s) are numbers; one extra
@@ -693,6 +693,7 @@ function sliderDefs(o: GameOptions): Record<SliderKey, { label: string; max: num
     startMoney: { label: 'Start money per region', max: 30, step: 1, scale: 1, fmt: (v) => `${v} coins` },
     regions: { label: 'Starting regions', max: o.size === 'random' ? MAX_REGIONS_ANY : MAX_REGIONS[o.size], step: 1, scale: 1, fmt: regionsLabel },
     neutral: { label: 'Unclaimed land', max: 75, step: 5, scale: 100, fmt: pct },
+    specialTiles: { label: 'Special tiles', max: TILE_AMOUNTS.length - 1, step: 1, scale: 1, fmt: (v) => TILE_AMOUNTS[v].name },
   };
 }
 
@@ -704,8 +705,7 @@ function optionsSummary(): string {
   const d = sliderDefs(o);
   const part = (k: SliderKey, what: string) => `${showValue(o[k], d[k].fmt).toLowerCase()}${what}`;
   return `${RULESET_NAMES[o.rules]} rules · ${o.size === 'random' ? 'Random' : cap1(o.size)} map · ${part('trees', ' trees')} · ${part('startMoney', '')} · ` +
-    `${part('regions', o.regions === 'random' ? ' regions' : '')} · ${part('neutral', ' unclaimed')}` +
-    (o.specialTiles ? ' · special tiles' : '');
+    `${part('regions', o.regions === 'random' ? ' regions' : '')} · ${part('neutral', ' unclaimed')} · ${part('specialTiles', ' special tiles')}`;
 }
 
 function showGameSettings() {
@@ -731,8 +731,6 @@ function showGameSettings() {
     <div class="hint">${o.rules === 'multi'
       ? 'Adds scouts, raiders, guards, archers and catapults, and upgrades. Peasants and militia move only 3 tiles, trees spread a bit slower.'
       : 'The original game: peasant to knight, every unit moves 4 tiles.'}</div>
-    <label class="toggle" style="margin-top: 8px"><input type="checkbox" id="gs-tiles" ${o.specialTiles ? 'checked' : ''}>
-      <span>Special tiles <span class="hint">— forts, fields and gold mines</span></span></label>
     <div class="label">Map size</div>
     <div class="seg">${sizes}</div>
     ${sliders}
@@ -750,10 +748,6 @@ function showGameSettings() {
     $(`v-${k}`).textContent = showValue(v, d.fmt);
     commit();
   }));
-  ($('gs-tiles') as HTMLInputElement).onchange = (e) => {
-    o.specialTiles = (e.target as HTMLInputElement).checked;
-    commit();
-  };
   overlay.querySelectorAll<HTMLButtonElement>('[data-rules]').forEach((b) => (b.onclick = () => {
     o.rules = b.dataset.rules as Ruleset;
     commit();
@@ -898,7 +892,7 @@ function showRules(back: () => void) {
         <li>Long-press any tile to see what it is and its defence. Pinch to zoom, drag to pan.</li>
       </ul>
       <h3>Special tiles</h3>
-      <p class="hint">Switch them on under Game settings before starting a game.</p>
+      <p class="hint">How many there are is set under Game settings: none, few, some, a lot or random.</p>
       <ul>
         <li>${terrainIconSvg('fort')} A <b>fort</b> gives +${FORT_BONUS} defence to the unit or building on it (that also protects the tiles next to it).</li>
         <li>${terrainIconSvg('field')} A <b>field</b> earns +${FIELD_INCOME} income, and +${FIELD_HUT_INCOME} more with a hut on it. Under a tree it earns nothing.</li>
@@ -941,18 +935,19 @@ function applyTribes() {
   save();
 }
 
-function showSettings(back: () => void) {
+/** Tribe names and colours, tile patterns and AI speed. */
+function showVisuals(back: () => void) {
   const rows = settings.tribes.map((t, i) => `
     <div class="seat">
       <input type="color" class="color-in" data-color="${i}" value="${t.color}" aria-label="Colour of tribe ${i + 1}">
       <input type="text" class="name-in" data-name="${i}" value="${esc(t.name)}" maxlength="12" aria-label="Name of tribe ${i + 1}">
     </div>`).join('');
   showOverlay(`
-    <h2>Settings</h2>
+    <h2>Visuals</h2>
     <div class="label">Tribes</div>
     ${rows}
     <a href="#" id="set-reset" class="link small">Reset tribes to default</a>
-    <div class="label">Visuals</div>
+    <div class="label">Tiles</div>
     <label class="toggle"><input type="checkbox" id="set-patterns" ${settings.patterns ? 'checked' : ''}>
       <span>Tile patterns <span class="hint">— helps tell tribes apart without colour</span></span></label>
     <div class="label">Gameplay</div>
@@ -987,7 +982,7 @@ function showSettings(back: () => void) {
     e.preventDefault();
     settings.tribes = defaultTribes();
     commit();
-    showSettings(back);
+    showVisuals(back);
   };
   $('set-done').onclick = () => {
     if (back === showMenu) {
@@ -1063,13 +1058,13 @@ function showMenu() {
     <div class="stack">
       <button id="resume" class="primary">Resume</button>
       <button id="m-rules">How to play</button>
-      <button id="m-settings">Settings</button>
+      <button id="m-visuals">Visuals</button>
       <button id="m-fit">Reset zoom</button>
       <button id="m-new">Quit to main menu</button>
     </div>`);
   $('resume').onclick = hideOverlay;
   $('m-rules').onclick = () => showHowTo(showMenu);
-  $('m-settings').onclick = () => showSettings(showMenu);
+  $('m-visuals').onclick = () => showVisuals(showMenu);
   $('m-fit').onclick = () => {
     hideOverlay();
     fit();
