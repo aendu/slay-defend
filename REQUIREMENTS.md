@@ -91,7 +91,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 ### 3.3 Economy
 - **[Must]** Income +1 per tree-free tile, per territory, at turn start.
 - **[Must]** Upkeep: peasant 2, militia 6, swordsman 18, knight 30, deducted at turn start. If a territory can't pay, it goes bankrupt: all its units die and leave graves.
-- **[Must]** Buy a peasant (10), a tower (15, defence 2) or a castle (32, defence 3). Buildings have no upkeep.
+- **[Must]** Buy a peasant (10), a tower (15, defence 2) or a castle (32, defence 3). Buildings have no upkeep. Buildings go on an empty tile or a grave (the grave is cleared); a castle may also be built on a tower, replacing it (full price).
 - **[Must]** Buildings are bought from the Buildings menu; the button shows the held building.
 - **[Must]** Two buy buttons, *Units* and *Buildings*. Each opens a small menu that lists every option with its price and a short description (units: strength and wage; specials below a divider); unaffordable ones are greyed out. Opening a menu puts its default in hand right away (Units: a peasant, unless a unit on the board is selected for an upgrade; Buildings: a hut, if one can be built), so a tap on a marked tile places it. Picking a row swaps it; the button shows the held item and its price. Closing the menu (button or a tap elsewhere) without placing refunds the default.
 - **[Multi-unit rules]** Special units, bought from the lower part of the Units menu (hidden under Classic rules). They are bought as they are and never merge.
@@ -103,7 +103,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
   - Shooting: hits a unit or building (capital, tower, castle, hut) whose defence is lower than the shot's strength. A unit dies and leaves a grave; a building is destroyed (a capital loses its money and is rebuilt elsewhere). The tile stays the enemy's; the shooter stays where it is and has used its move. Archers and catapults never capture tiles.
   - *Upgrades*: select a unit on the board and open Units. Peasant → scout, guard or archer; scout → raider; archer → catapult. Price = 1.2 × the new unit's price − what the old unit cost (peasant 10), so the total is about 20% more than buying directly. The unit keeps its move state.
   - AI: Normal hires a raider to break a strength-3 defence around a capital, castle, tower or hut, a catapult for a defence of 4 within 3 tiles, and a guard when its capital or huts could be taken next turn; it shoots when it can. Hard and Very hard consider every special unit and upgrade in their search. Easy hires none.
-- **[Must]** Huts: +4 income per round, no defence, no upkeep. Cost 12 + 2 per existing hut in the territory. Must be placed on an empty tile next to the territory's capital or another of its huts.
+- **[Must]** Huts: +4 income per round, no defence, no upkeep. Cost 12 + 2 per existing hut in the territory. Must be placed on an empty tile or a grave next to the territory's capital or another of its huts.
 - **[Should]** Show a projected income/upkeep preview before buying or merging ("+12 → −4 next turn").
 
 ### 3.4 Units and combat

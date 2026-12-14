@@ -453,7 +453,7 @@ function tap(x: number, y: number) {
   if (g.hand) {
     if (i !== null && handTargets(g).has(i)) dispatch({ t: 'place', to: i });
     else if (i === null || !territoryOf(g, g.hand.cap).includes(i)) dispatch({ t: 'cancelHand' });
-    else toast(g.hand.kind === 'unit' ? 'Not strong enough or out of reach' : g.hand.kind === 'hut' ? 'Huts go on empty tiles next to the capital or another hut' : `${g.hand.kind === 'tower' ? 'Towers' : 'Castles'} go on empty tiles in this territory`);
+    else toast(g.hand.kind === 'unit' ? 'Not strong enough or out of reach' : g.hand.kind === 'hut' ? 'Huts go on empty tiles or graves next to the capital or another hut' : g.hand.kind === 'tower' ? 'Towers go on empty tiles or graves in this territory' : 'Castles go on empty tiles, graves or towers in this territory');
     return;
   }
 
@@ -888,7 +888,7 @@ function showRules(back: () => void) {
         <li>Drop units onto each other to <b>merge</b> them into stronger ones.</li>
         <li>Tap a unit, then a tile with a <b>red dot</b> to attack. A tile is defended by the strongest unit, tower, castle or capital on it or next to it (same territory). You need to be <b>stronger</b> to take it.</li>
         <li>Each unit moves <b>once per turn</b>, up to <b>${MOVE_RANGE} tiles</b> through its own territory. Attacking or chopping a tree counts as that move. Merging does not: two unmoved units merge into one that can still move, but merging into a unit that already moved gives a unit that is done. Newly bought units are placed anywhere in the territory and can still move. Chopping a tree earns the territory <b>+${TREE_BONUS} coins</b>.</li>
-        <li>Trees spread on your land at the start of your turn: pines inland (next to 2+ pines), palms along the coast (next to a palm). Units who die leave graves that grow into trees.</li>
+        <li>Trees spread on your land at the start of your turn: pines inland (next to 2+ pines), palms along the coast (next to a palm). Units who die leave graves that grow into trees; you can build on a grave to clear it. A castle can also be built on top of a tower.</li>
         <li>Long-press any tile to see what it is and its defence. Pinch to zoom, drag to pan.</li>
       </ul>
       <h3>Special tiles</h3>
