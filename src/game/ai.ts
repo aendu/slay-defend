@@ -1,9 +1,9 @@
 import {
-  allTerritories, apply, attackOf, defence, handTargets, handValue, hutCost, hutSpots, income, isLegal, nb, targetsFrom, territoryOf,
+  allTerritories, apply, attackOf, defence, gridSteps, handTargets, handValue, hutCost, hutSpots, income, isLegal, nb, targetsFrom, territoryOf,
   unitTargets, upkeep,
 } from './rules';
 import {
-  Action, AiLevel, CASTLE_COST, GameState, PEASANT_COST, SPECIAL_ORDER, SPECIALS, TargetKind, Tile, TOWER_COST, WAGES,
+  Action, AiLevel, CASTLE_COST, GameState, PEASANT_COST, SPECIAL_ORDER, SPECIALS, TargetKind, Tile, TOWER_COST, UPGRADES, WAGES,
 } from './types';
 
 /** What each AI level is allowed / inclined to do. */
@@ -30,7 +30,8 @@ const PROFILES: Record<AiLevel, Profile> = {
   easy: { attackChance: 0.55, randomTarget: true, maxBuy: 1, buildings: false, hutReserve: 0, minBalance: -2, lookahead: false, specials: false },
   normal: { attackChance: 1, randomTarget: false, maxBuy: 3, buildings: true, hutReserve: PEASANT_COST, minBalance: -2, lookahead: false, specials: true },
   hard: { attackChance: 1, randomTarget: false, maxBuy: 3, buildings: true, hutReserve: 0, minBalance: -2, lookahead: true, specials: true },
-  // Very hard uses its own search (veryHardAction); this profile is only a fallback.
+  // Hard and Very hard play the search below (greedyAction / veryHardAction); these two
+  // profiles describe the older rule-based play and are kept only as a reference.
   veryhard: { attackChance: 1, randomTarget: false, maxBuy: 3, buildings: true, hutReserve: 0, minBalance: -2, lookahead: true, specials: true },
 };
 
@@ -115,6 +116,9 @@ function attackScore(s: GameState, n: number, p: number, myTerr: Set<number>, _p
   if (t.feature === 'castle') score += 5;
   if (t.feature === 'hut') score += 3;
   if (t.feature === 'pine' || t.feature === 'palm') score -= 0.5;
+  if (t.terrain === 'mine') score += 4;
+  if (t.terrain === 'fort') score += 2;
+  if (t.terrain === 'field') score += 1.5;
   score += t.unit * 2;
   // Joining up with another of my territories is valuable.
   if (nb(s, n).some((x) => s.tiles[x].owner === p && !myTerr.has(x))) score += 3;
@@ -140,7 +144,10 @@ function bestTarget(
         const a: Action = from === null ? { t: 'place', to } : { t: 'move', from, to };
         score = 10 + Math.max(0, lookaheadScore(s, a, to)) + 0.1 * attackScore(s, to, p, terr, prof);
       } else score = 10 + attackScore(s, to, p, terr, prof);
-    } else if (kind === 'chop') score = 5;
+    } else if (kind === 'shoot') score = 10 + attackScore(s, to, p, terr, prof);
+    else if (kind === 'chop') score = 5;
+    // Man an empty gold mine of ours (unless this unit already sits on one).
+    else if (kind === 'move' && s.tiles[to].terrain === 'mine' && (from === null || s.tiles[from].terrain !== 'mine')) score = 7;
     if (score > 0 && (!best || score > best.score)) best = { to, kind, score };
   }
   return best;
@@ -157,7 +164,14 @@ function projected(s: GameState, tiles: number[], extraWage: number, gain: numbe
  */
 export function nextAction(s: GameState): Action {
   const p = s.current;
-  if (s.players[p].ai === 'veryhard') return veryHardAction(s);
+  if (s.players[p].ai === 'veryhard') {
+    w = W;
+    return veryHardAction(s);
+  }
+  if (s.players[p].ai === 'hard') {
+    w = W_HARD;
+    return greedyAction(s);
+  }
   const prof = PROFILES[s.players[p].ai ?? 'normal'];
 
   // Place whatever is in hand first.
@@ -165,9 +179,12 @@ export function nextAction(s: GameState): Action {
     const targets = handTargets(s);
     if (s.hand.kind !== 'unit') {
       const enemyNear = (i: number) => nb(s, i).some((n) => s.tiles[n].land && s.tiles[n].owner !== p);
-      // Towers and castles go to the front line, huts as far from it as possible.
+      // Towers and castles go to the front line (on a fort if there is one), huts as far
+      // from it as possible (on a field if there is one).
       const spots = [...targets.keys()].filter((i) => enemyNear(i) === (s.hand!.kind !== 'hut'));
-      const to = spots[0] ?? [...targets.keys()][0];
+      const ground = s.hand.kind === 'hut' ? 'field' : 'fort';
+      const to = spots.find((i) => s.tiles[i].terrain === ground) ?? spots[0]
+        ?? [...targets.keys()].find((i) => s.tiles[i].terrain === ground) ?? [...targets.keys()][0];
       return to !== undefined ? { t: 'place', to } : { t: 'cancelHand' };
     }
     const terrList = territoryOf(s, s.hand.cap);
@@ -175,6 +192,18 @@ export function nextAction(s: GameState): Action {
     if (s.hand.special === 'guard') {
       const spot = guardSpot(s, terrList, p, [...targets].filter(([, k]) => k === 'move').map(([i]) => i));
       return spot >= 0 ? { t: 'place', to: spot } : { t: 'cancelHand' };
+    }
+    const shot = s.hand.special ? SPECIALS[s.hand.special].shot : undefined;
+    if (shot) {
+      // A shooter defends at 0: put it away from the border, but with something to hit in range.
+      const spots = [...targets].filter(([i, k]) => k === 'move' && !nb(s, i).some((n) => s.tiles[n].land && s.tiles[n].owner !== p));
+      const inRange = spots.find(([i]) => [...gridSteps(s, i, shot)].some(([n]) => {
+        const t = s.tiles[n];
+        return t.land && t.owner >= 0 && t.owner !== p && (t.unit > 0 || t.feature === 'tower' || t.feature === 'castle' || t.feature === 'capital' || t.feature === 'hut');
+      }));
+      // Rather a border tile than putting it back (which would only be hired again).
+      const to = (inRange ?? spots[0])?.[0] ?? [...targets].find(([, k]) => k === 'move')?.[0];
+      return to !== undefined ? { t: 'place', to } : { t: 'cancelHand' };
     }
     const best = bestTarget(s, targets, p, terr, prof, s.hand.strength, null);
     if (best?.kind !== 'attack' && !s.hand.special) {
@@ -243,6 +272,18 @@ export function nextAction(s: GameState): Action {
         const a: Action = { t: 'hire', cap: terr.cap, kind: 'raider' };
         if (isLegal(s, a)) return a;
       }
+      // Something worth taking sits behind a defence of 4 (fort, or castle on a fort): a catapult can still hit it.
+      const catapult = SPECIALS.catapult;
+      const fortified = terr.tiles.some((i) => [...gridSteps(s, i, catapult.shot!)].some(([n]) => {
+        const t = s.tiles[n];
+        return t.land && t.owner !== p && t.owner >= 0 && (t.unit > 0 || t.feature === 'castle' || t.feature === 'tower' || t.feature === 'capital')
+          && defence(s, n) === 4;
+      }));
+      const room = terr.tiles.some((i) => !s.tiles[i].unit && s.tiles[i].feature === null);
+      if (fortified && room && money >= catapult.cost && money - catapult.cost + projected(s, terr.tiles, catapult.wage, 0) >= 0) {
+        const a: Action = { t: 'hire', cap: terr.cap, kind: 'catapult' };
+        if (isLegal(s, a)) return a;
+      }
       // The capital or huts can be taken next turn: post a guard next to them.
       const guard = SPECIALS.guard;
       const empty = terr.tiles.filter((i) => !s.tiles[i].unit && s.tiles[i].feature === null);
@@ -286,17 +327,17 @@ export function nextAction(s: GameState): Action {
 
 // ---------------------------------------------------------------- very hard
 
-/** What owned things are worth to the evaluation, beyond their income. */
+/** What owned things are worth to the evaluation, beyond their income (Very hard). */
 export const W = {
   /** Value of a coin in the bank: below 1, so money that sits idle is worth less than what it buys. */
   money: 0.7,
   /** Money above this (after the horizon) is worth only `rich` per coin. */
-  reserve: 60,
-  rich: 0.15,
+  reserve: 100,
+  rich: 0.35,
   /** Value of a unit per strength point. */
   unit: 9,
-  tower: 3,
-  castle: 6,
+  tower: 7,
+  castle: 12,
   /** Turns of net income counted. */
   horizon: 4,
   tile: 2,
@@ -306,6 +347,14 @@ export const W = {
   /** Share of what an exposed tile holds that counts as already lost. */
   risk: 0.45,
 };
+export type Weights = typeof W;
+/**
+ * Hard plays the same search as Very hard with the weights Very hard had before they were
+ * tuned by self-play (which lost about 3 in 10 games to the tuned ones).
+ */
+export const W_HARD: Weights = { ...W, reserve: 60, rich: 0.15, tower: 3, castle: 6 };
+/** The weights of the player the AI is thinking for right now. */
+let w: Weights = W;
 
 /**
  * Value of the money a territory will have after `W.horizon` turns. Debt is very bad;
@@ -313,7 +362,7 @@ export const W = {
  */
 function bank(x: number): number {
   if (x < 0) return 1.5 * x;
-  return W.money * Math.min(x, W.reserve) + W.rich * Math.max(0, x - W.reserve);
+  return w.money * Math.min(x, w.reserve) + w.rich * Math.max(0, x - w.reserve);
 }
 
 /**
@@ -340,18 +389,18 @@ export function evaluate(s: GameState, p: number): number {
     const up = upkeep(s, t.tiles);
     let v: number;
     if (t.cap < 0) {
-      v = t.tiles.length - W.horizon * up; // units here starve at the next turn start
+      v = t.tiles.length - w.horizon * up; // units here starve at the next turn start
     } else {
       const hand = s.hand?.cap === t.cap ? handValue(s.hand) : 0;
       const money = s.tiles[t.cap].money + hand;
       const net = income(s, t.tiles) - up;
-      v = bank(money + W.horizon * net) + W.tile * t.tiles.length;
-      if (money + net < 0) v -= W.horizon * up + 10; // bankrupt next turn
+      v = bank(money + w.horizon * net) + w.tile * t.tiles.length;
+      if (money + net < 0) v -= w.horizon * up + 10; // bankrupt next turn
       for (const i of t.tiles) {
         const x = s.tiles[i];
-        v += W.unit * unitWorth(x);
-        if (x.feature === 'tower') v += W.tower;
-        if (x.feature === 'castle') v += W.castle;
+        v += w.unit * unitWorth(x);
+        if (x.feature === 'tower') v += w.tower;
+        if (x.feature === 'castle') v += w.castle;
       }
     }
     econ[t.owner] += v;
@@ -362,11 +411,11 @@ export function evaluate(s: GameState, p: number): number {
       for (const n of nb(s, i)) if (terrOf[n] >= 0) thr = Math.max(thr, threat[terrOf[n]]);
       if (thr === 0 || defence(s, i) >= thr) continue;
       const x = s.tiles[i];
-      let loss = W.horizon + W.tile + W.unit * unitWorth(x);
-      if (x.feature === 'capital') loss += 3 + W.money * (x.money + (s.hand?.cap === i ? handValue(s.hand) : 0));
+      let loss = w.horizon + w.tile + w.unit * unitWorth(x);
+      if (x.feature === 'capital') loss += 3 + w.money * (x.money + (s.hand?.cap === i ? handValue(s.hand) : 0));
       if (x.feature === 'hut') loss += 12;
-      if (x.feature === 'tower') loss += W.tower;
-      if (x.feature === 'castle') loss += W.castle;
+      if (x.feature === 'tower') loss += w.tower;
+      if (x.feature === 'castle') loss += w.castle;
       risk += loss;
     }
   }
@@ -376,7 +425,7 @@ export function evaluate(s: GameState, p: number): number {
     sum += v;
     max = Math.max(max, v);
   });
-  return econ[p] - W.enemySum * sum - W.enemyMax * max - W.risk * risk;
+  return econ[p] - w.enemySum * sum - w.enemyMax * max - w.risk * risk;
 }
 
 /** Tiles of territory `terr` that touch land of someone else (the front line). */
@@ -392,7 +441,7 @@ function bestPlace(s: GameState, p: number): { to: number; v: number } {
   if (!s.hand) return best;
   const front = frontier(s, new Set(territoryOf(s, s.hand.cap)));
   for (const [to, kind] of handTargets(s)) {
-    if ((kind === 'move' || (kind === 'build' && s.hand.kind !== 'hut')) && !front.has(to)) continue;
+    if ((kind === 'move' || (kind === 'build' && s.hand.kind !== 'hut')) && !front.has(to) && !s.tiles[to].terrain) continue;
     const v = evaluate(apply(s, { t: 'place', to }), p);
     if (v > best.v) best = { to, v };
   }
@@ -413,30 +462,28 @@ function bestUnitPlan(s: GameState, p: number): { first: Action; v: number } {
   return best;
 }
 
+/** Tuning of the very hard search (exported for experiments). */
+export const CFG = {
+  /** How many of the best first actions are played out to the end of the turn (1 = plain greedy). */
+  rollout: 3,
+  /** Longest turn a play-out simulates. */
+  rolloutSteps: 24,
+  /** Time after which no further play-out starts (ms), so huge maps stay responsive. */
+  budgetMs: 250,
+};
+
 /**
- * Very hard AI: a greedy search over every action this turn. Each candidate (a move,
- * a purchase plus where it goes, a building plus where it goes) is played out on a copy
- * of the board and scored with `evaluate`; the best one is taken until nothing improves.
+ * Greedy search over every action this turn: each candidate (a move, a purchase plus where it
+ * goes, a building plus where it goes) is played out on a copy of the board and scored with
+ * `evaluate`. Returns all candidates that beat ending the turn, best first.
  */
-function veryHardAction(s: GameState): Action {
+function candidates(s: GameState): { a: Action; v: number }[] {
   const p = s.current;
   const margin = 0.5;
-
-  if (s.hand) {
-    // Compare with putting the hand back, so holding something is never a goal in itself.
-    const base = evaluate(apply(s, { t: 'cancelHand' }), p);
-    if (s.hand.kind === 'unit' && !s.hand.special) {
-      const plan = bestUnitPlan(s, p);
-      return plan.v > base - 4 ? plan.first : { t: 'cancelHand' };
-    }
-    const place = bestPlace(s, p);
-    return place.to >= 0 && place.v > base - 4 ? { t: 'place', to: place.to } : { t: 'cancelHand' };
-  }
-
-  const base = evaluate(s, p);
-  let best: { a: Action; v: number } = { a: { t: 'endTurn' }, v: base + margin };
+  const out: { a: Action; v: number }[] = [];
+  const base = evaluate(s, p) + margin;
   const consider = (a: Action, v: number) => {
-    if (v > best.v) best = { a, v };
+    if (v > base) out.push({ a, v });
   };
 
   for (const terr of allTerritories(s, p)) {
@@ -445,8 +492,19 @@ function veryHardAction(s: GameState): Action {
     // Units on the board.
     for (const i of terr.tiles) {
       for (const [to, kind] of targetsFrom(s, i)) {
-        if (kind === 'move' && !front.has(to)) continue;
+        if (kind === 'move' && !front.has(to) && !s.tiles[to].terrain) continue;
         consider({ t: 'move', from: i, to }, evaluate(apply(s, { t: 'move', from: i, to }), p));
+      }
+      // Upgrades, valued by the best thing the upgraded unit can then do.
+      const x = s.tiles[i];
+      if (!x.unit || x.acted) continue;
+      for (const kind of UPGRADES[x.special ?? (x.unit === 1 ? 'peasant' : 'raider')]) {
+        if (kind === 'guard') continue;
+        const up = apply(s, { t: 'upgrade', at: i, kind });
+        if (up === s) continue;
+        let v = evaluate(up, p);
+        for (const [to] of targetsFrom(up, i)) v = Math.max(v, evaluate(apply(up, { t: 'move', from: i, to }), p));
+        consider({ t: 'upgrade', at: i, kind }, v);
       }
     }
     if (terr.cap < 0) continue;
@@ -455,6 +513,9 @@ function veryHardAction(s: GameState): Action {
     if (bought !== s) consider({ t: 'buyUnit', cap: terr.cap }, bestUnitPlan(bought, p).v);
     // Special units.
     for (const kind of SPECIAL_ORDER) {
+      // The search overrates guards (its risk term loves defence): in self-play it wins
+      // more often without them (57% to 43% over 220 games), so it leaves them out.
+      if (kind === 'guard') continue;
       const hired = apply(s, { t: 'hire', cap: terr.cap, kind });
       if (hired !== s) consider({ t: 'hire', cap: terr.cap, kind }, bestPlace(hired, p).v);
     }
@@ -464,5 +525,78 @@ function veryHardAction(s: GameState): Action {
       if (built !== s) consider({ t: 'build', cap: terr.cap, kind }, bestPlace(built, p).v);
     }
   }
-  return best.a;
+  return out.sort((x, y) => y.v - x.v);
+}
+
+/** With something in hand: where to put it (or put it back). */
+function handAction(s: GameState): Action {
+  const p = s.current;
+  // Compare with putting the hand back, so holding something is never a goal in itself.
+  const base = evaluate(apply(s, { t: 'cancelHand' }), p);
+  if (s.hand!.kind === 'unit' && !s.hand!.special) {
+    const plan = bestUnitPlan(s, p);
+    return plan.v > base - 4 ? plan.first : { t: 'cancelHand' };
+  }
+  const place = bestPlace(s, p);
+  return place.to >= 0 && place.v > base - 4 ? { t: 'place', to: place.to } : { t: 'cancelHand' };
+}
+
+/** One greedy step: the best action, or endTurn. */
+function greedyAction(s: GameState): Action {
+  if (s.hand) return handAction(s);
+  return candidates(s)[0]?.a ?? { t: 'endTurn' };
+}
+
+/** Plays the rest of the turn greedily from s; returns the actions and the final state. */
+function playOut(s: GameState, first: Action): { actions: Action[]; states: GameState[]; end: GameState } {
+  const p = s.current;
+  const actions: Action[] = [first];
+  const states: GameState[] = [];
+  let cur = apply(s, first);
+  for (let k = 0; k < CFG.rolloutSteps && cur.current === p && cur.winner === null; k++) {
+    const a = greedyAction(cur);
+    if (a.t === 'endTurn') break;
+    const next = apply(cur, a);
+    if (next === cur) break;
+    states.push(cur);
+    actions.push(a);
+    cur = next;
+  }
+  states.push(cur);
+  return { actions, states, end: cur };
+}
+
+/** The plan found at the start of a turn, followed while the board matches what it expects. */
+let plan: { actions: Action[]; states: GameState[]; k: number } | null = null;
+
+/** Cheap fingerprint of a board, to check that a plan still applies. */
+const fingerprint = (s: GameState) =>
+  `${s.current}|${s.turn}|${s.hand ? `${s.hand.cap}:${s.hand.kind}:${s.hand.strength}:${s.hand.special ?? ''}` : ''}|` +
+  s.tiles.map((t) => (t.land ? `${t.owner},${t.unit},${t.special ?? ''},${t.acted ? 1 : 0},${t.feature ?? ''},${t.money}` : '')).join(';');
+
+/**
+ * Very hard AI. At each step it takes the few best actions of the greedy search, plays the
+ * rest of the turn out greedily after each, and starts with the one whose turn ends best.
+ * The winning play-out is then followed step by step as long as the board is as expected.
+ */
+function veryHardAction(s: GameState): Action {
+  if (plan && plan.k < plan.actions.length && fingerprint(plan.states[plan.k - 1]) === fingerprint(s)) {
+    return plan.actions[plan.k++];
+  }
+  plan = null;
+  if (s.hand) return handAction(s);
+  const top = candidates(s);
+  if (!top.length) return { t: 'endTurn' };
+  if (CFG.rollout <= 1) return top[0].a;
+  const p = s.current;
+  let best: { out: ReturnType<typeof playOut>; v: number } | null = null;
+  const t0 = Date.now();
+  for (const c of top.slice(0, CFG.rollout)) {
+    if (best && Date.now() - t0 > CFG.budgetMs) break;
+    const out = playOut(s, c.a);
+    const v = evaluate(out.end, p);
+    if (!best || v > best.v) best = { out, v };
+  }
+  plan = { actions: best!.out.actions, states: best!.out.states, k: 1 };
+  return best!.out.actions[0];
 }

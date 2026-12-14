@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { nextAction } from './ai';
+import { neighbors } from './hex';
 import { DEFAULT_OPTIONS, MAP_SIZES, newGame } from './mapgen';
-import { allTerritories, apply, defence, handTargets, hutCost, income, startTurn, targetsFrom } from './rules';
-import { AiLevel, GameState, Ruleset, Tile } from './types';
+import { allTerritories, apply, defence, handTargets, hutCost, income, startTurn, targetsFrom, upgradePrice } from './rules';
+import { AiLevel, GameState, Ruleset, Special, SPECIALS, Tile } from './types';
 
 /** Builds a w×h all-land board from a row-per-line string of owner digits ('.' = water). */
 function board(rows: string[], rules: Ruleset = 'classic'): GameState {
@@ -304,6 +305,23 @@ describe('map generation options', () => {
     expect(widths.size).toBeGreaterThan(2);
   });
 
+  it('the island is one connected piece with a ragged coast', () => {
+    for (const size of ['small', 'medium', 'large', 'huge'] as const) {
+      for (let seed = 1; seed <= 5; seed++) {
+        const s = newGame(seats, { size }, seed);
+        const land = s.tiles.map((t, i) => (t.land ? i : -1)).filter((i) => i >= 0);
+        const reach = new Set([land[0]]);
+        const queue = [land[0]];
+        for (let k = 0; k < queue.length; k++) {
+          for (const n of neighbors(queue[k], s.w, s.h)) if (s.tiles[n].land && !reach.has(n)) { reach.add(n); queue.push(n); }
+        }
+        expect(reach.size).toBe(land.length);
+        const coast = land.filter((i) => neighbors(i, s.w, s.h).some((n) => !s.tiles[n].land)).length;
+        expect(coast / land.length).toBeGreaterThan(0.4); // was about 0.3–0.5 before the bays and lakes
+      }
+    }
+  });
+
   it('tree density 0 and 80%', () => {
     const none = newGame(seats, { trees: 0 }, 2);
     expect(landOf(none).some((t) => t.feature === 'pine' || t.feature === 'palm')).toBe(false);
@@ -352,28 +370,47 @@ describe('AI levels', () => {
     }
   }, 120000);
 
-  it('stronger levels win more often', () => {
-    const wins = { easy: 0, normal: 0, hard: 0 };
-    const seats = ['easy', 'normal', 'hard', 'easy', 'normal', 'hard'] as const;
-    for (let seed = 1; seed <= 12; seed++) {
-      const s = play([...seats], seed);
-      if (s.winner !== null) wins[seats[s.winner]]++;
+  /** 1v1 games on small maps, each seed played from both seats; counts games won outright by turn 80. */
+  function duel(a: AiLevel, b: AiLevel, seeds: number) {
+    const wins = { a: 0, b: 0 };
+    for (let seed = 1; seed <= seeds; seed++) {
+      for (const order of [[a, b], [b, a]] as const) {
+        let s = newGame(order.map((ai) => ({ human: false, ai })), { size: 'small' }, 300 + seed);
+        let guard = 0;
+        while (s.winner === null && s.turn <= 80 && guard++ < 40000) {
+          const next = apply(s, nextAction(s));
+          s = next === s ? apply(s, { t: 'endTurn' }) : next;
+        }
+        if (s.winner !== null) wins[order[s.winner] === a ? 'a' : 'b']++;
+      }
     }
-    console.log('wins by level', wins);
-    expect(wins.hard).toBeGreaterThan(wins.easy);
-    expect(wins.normal).toBeGreaterThan(wins.easy);
+    return wins;
+  }
+
+  it('each level beats the one below it', () => {
+    const results = (['easy', 'normal', 'hard'] as const).map((lo, k) => {
+      const hi = (['normal', 'hard', 'veryhard'] as const)[k];
+      const w = duel(hi, lo, 8);
+      return { hi, lo, hiWins: w.a, loWins: w.b };
+    });
+    console.log('games won outright, 16 per pair', results);
+    for (const r of results) expect(r.hiWins).toBeGreaterThan(2 * r.loWins);
   }, 300000);
 
-  it('very hard beats hard', () => {
-    const wins = { hard: 0, veryhard: 0 };
-    const seats = ['hard', 'veryhard', 'hard', 'veryhard'] as const;
-    for (let seed = 101; seed <= 106; seed++) {
-      const s = play([...seats], seed);
-      if (s.winner !== null) wins[seats[s.winner]]++;
-    }
-    console.log('very hard vs hard', wins);
-    expect(wins.veryhard).toBeGreaterThan(wins.hard);
-  }, 300000);
+  it('cloneState copies deeply', async () => {
+    const { cloneState } = await import('./rules');
+    const s = newGame(Array.from({ length: 2 }, () => ({ human: false, ai: 'normal' as const })), { size: 'small', rules: 'multi', specialTiles: true }, 5);
+    const land = s.tiles.findIndex((t) => t.land && !t.terrain);
+    s.tiles[land].special = 'archer';
+    expect(s.tiles.some((t) => t.terrain)).toBe(true);
+    const c = cloneState(s);
+    c.tiles[0].owner = 99;
+    c.players[0].out = !c.players[0].out;
+    expect(s.tiles[0].owner).not.toBe(99);
+    expect(s.players[0].out).not.toBe(c.players[0].out);
+    expect(cloneState(s)).toEqual(s);
+  });
+
 });
 
 
@@ -475,5 +512,151 @@ describe('buying a unit outright', () => {
     const b = apply(a, { t: 'buyUnit', cap: 0, strength: 2 });
     expect(b.tiles[0].money).toBe(15);
     expect(apply(s, { t: 'buyUnit', cap: 0, strength: 4 }).hand).toBe(null);
+  });
+});
+
+describe('special tiles', () => {
+  it('a fort adds 1 defence to what stands or is built on it, and to its neighbours through it', () => {
+    const s = board(['0000', '1111']);
+    s.tiles[0].feature = 'capital';
+    const fort = 1;
+    s.tiles[fort].terrain = 'fort';
+    expect(defence(s, fort)).toBe(1); // empty fort: only the capital next to it
+    s.tiles[fort].unit = 2;
+    expect(defence(s, fort)).toBe(3);
+    expect(defence(s, 2)).toBe(3); // neighbour protected by the unit on the fort
+    s.tiles[fort].unit = 0;
+    s.tiles[fort].feature = 'tower';
+    expect(defence(s, fort)).toBe(3);
+    s.tiles[fort].feature = 'hut';
+    expect(defence(s, fort)).toBe(1);
+    s.tiles[fort].feature = 'castle';
+    expect(defence(s, fort)).toBe(4);
+  });
+
+  it('a field earns 1 more, 3 more with a hut, nothing under a tree', () => {
+    const s = board(['00', '..']);
+    expect(income(s, [1])).toBe(1);
+    s.tiles[1].terrain = 'field';
+    expect(income(s, [1])).toBe(2);
+    s.tiles[1].feature = 'hut';
+    expect(income(s, [1])).toBe(1 + 1 + 4 + 2);
+    s.tiles[1].feature = 'pine';
+    expect(income(s, [1])).toBe(0);
+  });
+
+  it('a gold mine earns 5 more only with a unit on it', () => {
+    const s = board(['00', '..']);
+    s.tiles[1].terrain = 'mine';
+    expect(income(s, [1])).toBe(1);
+    s.tiles[1].unit = 1;
+    expect(income(s, [1])).toBe(6);
+  });
+
+  it('are placed only when the option is on', () => {
+    const seats = Array.from({ length: 4 }, () => ({ human: false }));
+    const off = newGame(seats, { size: 'medium' }, 4);
+    expect(off.tiles.some((t) => t.terrain)).toBe(false);
+    const on = newGame(seats, { size: 'medium', specialTiles: true }, 4);
+    for (const kind of ['fort', 'field', 'mine'] as const) expect(on.tiles.some((t) => t.land && t.terrain === kind)).toBe(true);
+    // Fields and mines start clear (only the first turn's tree spread can reach a few).
+    const farm = on.tiles.filter((t) => t.terrain === 'mine' || t.terrain === 'field');
+    expect(farm.filter((t) => t.feature === 'pine' || t.feature === 'palm').length).toBeLessThan(farm.length / 4);
+  });
+
+  it('the AI plays games with special tiles and mans gold mines', () => {
+    let manned = 0;
+    for (let seed = 1; seed <= 3; seed++) {
+      const levels: AiLevel[] = ['easy', 'normal', 'hard', 'veryhard'];
+      let s = newGame(levels.map((ai) => ({ human: false, ai })), { size: 'small', specialTiles: true, rules: 'multi' }, seed);
+      let guard = 0;
+      while (s.winner === null && s.turn < 60 && guard++ < 60000) {
+        const next = apply(s, nextAction(s));
+        s = next === s ? apply(s, { t: 'endTurn' }) : next;
+        if (s.tiles.some((t) => t.terrain === 'mine' && t.unit)) manned++;
+      }
+      expect(guard).toBeLessThan(60000);
+    }
+    expect(manned).toBeGreaterThan(0);
+  }, 120000);
+});
+
+describe('ranged units and upgrades', () => {
+  /** Player 0 owns columns 0–7 (capital at 0,0), player 1 column 8 (capital at 8,0). */
+  function field(money = 100) {
+    const s = board(['000000001', '000000001', '000000001'], 'multi');
+    s.tiles[idx(s, 0, 0)].feature = 'capital';
+    s.tiles[idx(s, 0, 0)].money = money;
+    s.tiles[idx(s, 8, 0)].feature = 'capital';
+    return s;
+  }
+  const put = (s: GameState, c: number, r: number, special: Special) => {
+    const t = s.tiles[idx(s, c, r)];
+    t.unit = 1;
+    t.special = special;
+    return idx(s, c, r);
+  };
+
+  it('an archer shoots 2 tiles, kills the unit and leaves the tile to its owner', () => {
+    const s = field();
+    const enemy = idx(s, 8, 1);
+    s.tiles[enemy].unit = 1;
+    const archer = put(s, 6, 1, 'archer');
+    expect(targetsFrom(s, archer).get(enemy)).toBe('shoot');
+    const after = apply(s, { t: 'move', from: archer, to: enemy });
+    expect(after.tiles[enemy]).toMatchObject({ unit: 0, owner: 1, feature: 'grave' });
+    expect(after.tiles[archer]).toMatchObject({ unit: 1, special: 'archer', acted: true });
+    // Three tiles away is out of reach.
+    const far = field();
+    far.tiles[enemy].unit = 1;
+    expect(targetsFrom(far, put(far, 5, 1, 'archer')).has(enemy)).toBe(false);
+  });
+
+  it('a catapult shoots 3 tiles at strength 5 and knocks down a castle', () => {
+    const s = field();
+    const castle = idx(s, 8, 2);
+    s.tiles[castle].feature = 'castle';
+    const cat = put(s, 5, 2, 'catapult');
+    expect(targetsFrom(s, cat).get(castle)).toBe('shoot');
+    expect(apply(s, { t: 'move', from: cat, to: castle }).tiles[castle]).toMatchObject({ feature: null, owner: 1 });
+    // An archer (strength 2) can't hurt a castle (defence 3).
+    const s2 = field();
+    s2.tiles[castle].feature = 'castle';
+    expect(targetsFrom(s2, put(s2, 7, 2, 'archer')).has(castle)).toBe(false);
+  });
+
+  it('archers and catapults defend at 0 and never capture', () => {
+    const s = field();
+    const archer = put(s, 7, 1, 'archer');
+    s.tiles[idx(s, 0, 0)].feature = null; // no capital nearby to protect it
+    expect(defence(s, archer)).toBe(0);
+    expect([...targetsFrom(s, archer).values()]).not.toContain('attack');
+  });
+
+  it('the raider moves 8 tiles and the guard costs 4 a turn', () => {
+    expect(SPECIALS.raider.range).toBe(8);
+    expect(SPECIALS.guard).toMatchObject({ cost: 24, wage: 4 });
+  });
+
+  it('upgrades cost about 20% more in total and follow the paths', () => {
+    const s = field(100);
+    const at = idx(s, 3, 1);
+    s.tiles[at].unit = 1;
+    expect(upgradePrice(s, at, 'scout')).toBe(Math.round(15 * 1.2 - 10)); // 8
+    expect(upgradePrice(s, at, 'archer')).toBe(Math.round(20 * 1.2 - 10)); // 14
+    expect(upgradePrice(s, at, 'raider')).toBe(null); // a peasant goes through the scout first
+    let u = apply(s, { t: 'upgrade', at, kind: 'scout' });
+    expect(u.tiles[at]).toMatchObject({ unit: 1, special: 'scout' });
+    expect(u.tiles[idx(s, 0, 0)].money).toBe(92);
+    u = apply(u, { t: 'upgrade', at, kind: 'raider' });
+    expect(u.tiles[at].special).toBe('raider');
+    expect(u.tiles[idx(s, 0, 0)].money).toBe(92 - Math.round(40 * 1.2 - 15));
+    // Militia can't be upgraded, and nothing works under classic rules.
+    const m = field(100);
+    m.tiles[at].unit = 2;
+    expect(upgradePrice(m, at, 'scout')).toBe(null);
+    const c = { ...field(100), rules: 'classic' as const };
+    c.tiles[at].unit = 1;
+    expect(apply(c, { t: 'upgrade', at, kind: 'scout' })).toBe(c);
   });
 });

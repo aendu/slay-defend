@@ -2,7 +2,7 @@ import { neighbors, neighborsDir } from './hex';
 import {
   Action, Building, CAPITAL_DEFENCE, CASTLE_COST, CASTLE_DEFENCE, GameState, Hand, HUT_BASE_COST, HUT_COST_STEP,
   HUT_INCOME, MAX_STRENGTH, MOVE_RANGE, UNIT_RANGE,
-  PEASANT_COST, Special, SPECIALS, TargetKind, Tile, TOWER_COST, TOWER_DEFENCE, TREE_BONUS, TREE_GROW_CHANCE, WAGES,
+  FIELD_HUT_INCOME, FIELD_INCOME, FORT_BONUS, MINE_INCOME, PEASANT_COST, Special, UPGRADE_MARKUP, UPGRADES, SPECIALS, TargetKind, Tile, TOWER_COST, TOWER_DEFENCE, TREE_BONUS, TREE_GROW_CHANCE, WAGES,
 } from './types';
 
 export const nb = (s: GameState, i: number) => neighbors(i, s.w, s.h);
@@ -19,18 +19,18 @@ export function isCoastal(s: GameState, i: number): boolean {
 export function territoryOf(s: GameState, i: number): number[] {
   const owner = s.tiles[i].owner;
   if (!s.tiles[i].land) return [];
-  const seen = new Set([i]);
-  const stack = [i];
-  while (stack.length) {
-    const c = stack.pop()!;
-    for (const n of nb(s, c)) {
-      if (!seen.has(n) && s.tiles[n].land && s.tiles[n].owner === owner) {
-        seen.add(n);
-        stack.push(n);
+  const seen = new Uint8Array(s.tiles.length);
+  seen[i] = 1;
+  const out = [i];
+  for (let k = 0; k < out.length; k++) {
+    for (const n of nb(s, out[k])) {
+      if (!seen[n] && s.tiles[n].land && s.tiles[n].owner === owner) {
+        seen[n] = 1;
+        out.push(n);
       }
     }
   }
-  return [...seen];
+  return out;
 }
 
 export interface Territory {
@@ -41,20 +41,29 @@ export interface Territory {
 }
 
 export function allTerritories(s: GameState, owner?: number): Territory[] {
-  const seen = new Set<number>();
+  const seen = new Uint8Array(s.tiles.length);
   const out: Territory[] = [];
   s.tiles.forEach((t, i) => {
-    if (!t.land || seen.has(i) || (owner !== undefined && t.owner !== owner)) return;
+    if (!t.land || seen[i] || (owner !== undefined && t.owner !== owner)) return;
     const tiles = territoryOf(s, i);
-    tiles.forEach((x) => seen.add(x));
+    for (const x of tiles) seen[x] = 1;
     out.push({ owner: t.owner, tiles, cap: tiles.find((x) => s.tiles[x].feature === 'capital') ?? -1 });
   });
   return out;
 }
 
 export function income(s: GameState, tiles: number[]): number {
-  const land = tiles.filter((i) => !isTree(s.tiles[i]) && s.tiles[i].feature !== 'grave').length;
-  return land + HUT_INCOME * tiles.filter((i) => s.tiles[i].feature === 'hut').length;
+  return tiles.reduce((sum, i) => sum + tileIncome(s.tiles[i]), 0);
+}
+
+/** What one tile earns per round: 1, nothing under a tree or grave, plus huts and special ground. */
+export function tileIncome(t: Tile): number {
+  if (isTree(t) || t.feature === 'grave') return 0;
+  const hut = t.feature === 'hut';
+  let v = 1 + (hut ? HUT_INCOME : 0);
+  if (t.terrain === 'field') v += FIELD_INCOME + (hut ? FIELD_HUT_INCOME : 0);
+  if (t.terrain === 'mine' && t.unit) v += MINE_INCOME;
+  return v;
 }
 
 /** Price of the next hut in the territory of capital `cap`: 12 + 2 per hut already there. */
@@ -103,11 +112,14 @@ export function upkeep(s: GameState, tiles: number[]): number {
 // ---------------------------------------------------------------- defence
 
 function ownDefence(t: Tile): number {
-  if (t.unit) return t.special ? SPECIALS[t.special].defence : t.unit;
-  if (t.feature === 'tower') return TOWER_DEFENCE;
-  if (t.feature === 'castle') return CASTLE_DEFENCE;
-  if (t.feature === 'capital') return CAPITAL_DEFENCE;
-  return 0;
+  const base = t.unit ? (t.special ? SPECIALS[t.special].defence : t.unit)
+    : t.feature === 'tower' ? TOWER_DEFENCE
+    : t.feature === 'castle' ? CASTLE_DEFENCE
+    : t.feature === 'capital' ? CAPITAL_DEFENCE
+    : 0;
+  // A fort adds to whatever stands or is built on it (a hut too), not to empty ground.
+  const occupied = t.unit > 0 || t.feature === 'tower' || t.feature === 'castle' || t.feature === 'capital' || t.feature === 'hut';
+  return base + (t.terrain === 'fort' && occupied ? FORT_BONUS : 0);
 }
 
 /** Strength an attacker must beat (strictly) to take tile i. */
@@ -149,6 +161,18 @@ export function unitTargets(
     else if (isTree(t) || t.feature === 'grave') out.set(i, 'chop');
   }
   if (attack <= 0) return out;
+  const shot = special ? SPECIALS[special].shot : undefined;
+  if (shot) {
+    // Ranged units shoot from where they stand, over anything, at a unit or building.
+    if (from === null) return out;
+    for (const [n] of gridSteps(s, from, shot)) {
+      const tn = s.tiles[n];
+      if (!tn.land || tn.owner === owner || tn.owner < 0) continue;
+      const target = tn.unit > 0 || ['capital', 'tower', 'castle', 'hut'].includes(tn.feature ?? '');
+      if (target && defence(s, n) < attack) out.set(n, 'shoot');
+    }
+    return out;
+  }
   for (const i of terr) {
     if (!reach(i, range - 1)) continue; // the attack itself is the last step
     for (const n of nb(s, i)) {
@@ -158,6 +182,19 @@ export function unitTargets(
     }
   }
   return out;
+}
+
+/** Step counts from `from` to every tile within `max` steps, over land and water. */
+export function gridSteps(s: GameState, from: number, max: number): Map<number, number> {
+  const dist = new Map([[from, 0]]);
+  let frontier = [from];
+  for (let d = 1; d <= max && frontier.length; d++) {
+    const next: number[] = [];
+    for (const c of frontier) for (const n of nb(s, c)) if (!dist.has(n)) { dist.set(n, d); next.push(n); }
+    frontier = next;
+  }
+  dist.delete(from);
+  return dist;
 }
 
 /** Step counts from `from` to territory tiles, walking only through the territory, up to `max`. */
@@ -398,6 +435,35 @@ function landUnit(s: GameState, to: number, strength: number, kind: TargetKind, 
   }
 }
 
+/** A ranged hit on tile i: a unit there dies (leaving a grave), a building is knocked down. */
+function shoot(s: GameState, i: number) {
+  const t = s.tiles[i];
+  if (t.unit) {
+    clearUnit(t);
+    t.feature = 'grave';
+    t.acted = false;
+  } else {
+    const before = capitalSizes(s);
+    if (t.feature === 'capital') t.money = 0;
+    t.feature = null;
+    normalizeCapitals(s, before);
+  }
+  updatePlayers(s);
+}
+
+/**
+ * Price to upgrade the current player's unit on tile `at` to `kind`, or null if it can't be:
+ * the total paid ends up about UPGRADE_MARKUP times the direct price.
+ */
+export function upgradePrice(s: GameState, at: number, kind: Special): number | null {
+  const t = s.tiles[at];
+  if (!isMulti(s) || !t.unit || t.owner !== s.current) return null;
+  const from = t.special ?? (t.unit === 1 ? 'peasant' : null);
+  if (!from || !UPGRADES[from].includes(kind)) return null;
+  const paid = t.special ? SPECIALS[t.special].cost : PEASANT_COST;
+  return Math.round(SPECIALS[kind].cost * UPGRADE_MARKUP - paid);
+}
+
 /** Whether `a` is legal in state `s`. */
 export function isLegal(s: GameState, a: Action): boolean {
   if (s.winner !== null) return false;
@@ -421,6 +487,11 @@ export function isLegal(s: GameState, a: Action): boolean {
       const refund = s.hand?.cap === a.cap ? handValue(s.hand) : 0;
       return c.money + refund >= SPECIALS[a.kind].cost;
     }
+    case 'upgrade': {
+      const price = upgradePrice(s, a.at, a.kind);
+      const cap = territoryOf(s, a.at).find((i) => s.tiles[i].feature === 'capital');
+      return !s.hand && price !== null && cap !== undefined && s.tiles[cap].money >= price;
+    }
     case 'build': {
       const c = s.tiles[a.cap];
       if (c.feature !== 'capital' || c.owner !== s.current) return false;
@@ -437,13 +508,40 @@ export function isLegal(s: GameState, a: Action): boolean {
   }
 }
 
+/** Copy of a tile, written out field by field: much faster than a spread in the AI's inner loop. */
+function copyTile(t: Tile): Tile {
+  const c: Tile = { land: t.land, owner: t.owner, unit: t.unit, acted: t.acted, feature: t.feature, money: t.money };
+  if (t.special) c.special = t.special;
+  if (t.terrain) c.terrain = t.terrain;
+  return c;
+}
+
+/**
+ * Deep copy of a game state. Every tile, player and the hand are flat objects, so copying
+ * them one level deep is enough, and far faster than structuredClone (which the AI's
+ * search calls for every candidate move). A new field on Tile must be added to copyTile.
+ */
+export function cloneState(s: GameState): GameState {
+  return {
+    ...s,
+    tiles: s.tiles.map(copyTile),
+    players: s.players.map((p) => ({ ...p })),
+    hand: s.hand ? { ...s.hand } : null,
+  };
+}
+
 /** Applies a legal action, returning a new state. Illegal actions return the same state. */
 export function apply(prev: GameState, a: Action): GameState {
   if (!isLegal(prev, a)) return prev;
-  const s: GameState = structuredClone(prev);
+  const s = cloneState(prev);
   switch (a.t) {
     case 'move': {
       const kind = targetsFrom(s, a.from).get(a.to)!;
+      if (kind === 'shoot') {
+        shoot(s, a.to);
+        s.tiles[a.from].acted = true;
+        break;
+      }
       const strength = s.tiles[a.from].unit;
       const special = s.tiles[a.from].special;
       clearUnit(s.tiles[a.from]);
@@ -466,9 +564,17 @@ export function apply(prev: GameState, a: Action): GameState {
     }
     case 'hire': {
       refundHand(s);
-      const { cost, defence } = SPECIALS[a.kind];
+      const { cost } = SPECIALS[a.kind];
       s.tiles[a.cap].money -= cost;
-      s.hand = { cap: a.cap, kind: 'unit', strength: defence, special: a.kind, cost };
+      // `strength` is only a marker for special units; their stats come from SPECIALS.
+      s.hand = { cap: a.cap, kind: 'unit', strength: 1, special: a.kind, cost };
+      break;
+    }
+    case 'upgrade': {
+      const cap = territoryOf(s, a.at).find((i) => s.tiles[i].feature === 'capital')!;
+      s.tiles[cap].money -= upgradePrice(s, a.at, a.kind)!;
+      s.tiles[a.at].special = a.kind;
+      s.tiles[a.at].unit = 1;
       break;
     }
     case 'build': {

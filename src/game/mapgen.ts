@@ -1,6 +1,6 @@
 import { neighbors } from './hex';
 import { isCoastal, normalizeCapitals, startTurn } from './rules';
-import { AiLevel, GameState, Player, Ruleset, Tile } from './types';
+import { AiLevel, GameState, Player, Ruleset, Terrain, Tile } from './types';
 
 export function rng(seed: number) {
   let a = seed >>> 0;
@@ -40,11 +40,16 @@ export interface GameOptions {
   neutral: OrRandom;
   /** Rule set: classic, or multi unit (special units). */
   rules: Ruleset;
+  /** Scatter forts, fields and gold mines over the island. */
+  specialTiles: boolean;
 }
+
+/** Share of the land that gets each kind of special ground (at least one of each). */
+export const TERRAIN_SHARE: Record<Terrain, number> = { fort: 0.04, field: 0.07, mine: 0.025 };
 
 /** New players start with every map option random and the classic rules. */
 export const DEFAULT_OPTIONS: GameOptions = {
-  size: 'random', trees: 'random', startMoney: 'random', regions: 'random', neutral: 'random', rules: 'classic',
+  size: 'random', trees: 'random', startMoney: 'random', regions: 'random', neutral: 'random', rules: 'classic', specialTiles: false,
 };
 /** Most starting regions on any map size (the regions slider's range when the size is random). */
 export const MAX_REGIONS_ANY = Math.max(...Object.values(MAX_REGIONS));
@@ -77,21 +82,91 @@ export function newGame(seats: Seat[], options: Partial<GameOptions>, seed: numb
     land: false, owner: -1, unit: 0, acted: false, feature: null, money: 0,
   }));
 
-  // Grow one blobby island from the centre, keeping a water rim.
+  // Grow one island from the centre, keeping a water rim; then break it up with bays and
+  // lakes, keep the largest connected piece (every tile must be reachable) and trim it back
+  // to the target size along its coast, which makes the coastline more ragged still.
   const inside = (i: number) => {
     const c = i % w, r = Math.floor(i / w);
     return c > 0 && r > 0 && c < w - 1 && r < h - 1;
   };
-  const target = Math.floor((w - 2) * (h - 2) * 0.68);
-  const land = [Math.floor(h / 2) * w + Math.floor(w / 2)];
-  tiles[land[0]].land = true;
-  while (land.length < target) {
-    const from = land[Math.floor(rand() * land.length)];
-    const ns = neighbors(from, w, h).filter((n) => inside(n) && !tiles[n].land);
+  const insideCount = (w - 2) * (h - 2);
+  const target = Math.floor(insideCount * 0.68);
+  const pickOf = <T,>(xs: T[]) => xs[Math.floor(rand() * xs.length)];
+  const nbs = (i: number) => neighbors(i, w, h);
+  const isWater = (i: number) => !tiles[i].land;
+
+  const start = Math.floor(h / 2) * w + Math.floor(w / 2);
+  tiles[start].land = true;
+  const grown = [start];
+  const overshoot = Math.min(Math.floor(insideCount * 0.9), Math.round(target * 1.3));
+  while (grown.length < overshoot) {
+    const ns = nbs(pickOf(grown)).filter((n) => inside(n) && isWater(n));
     if (!ns.length) continue;
-    const n = ns[Math.floor(rand() * ns.length)];
+    const n = pickOf(ns);
     tiles[n].land = true;
-    land.push(n);
+    grown.push(n);
+  }
+
+  // Water blobs: bays start on the coast and eat inland, lakes start inland.
+  const carve = (from: number, size: number) => {
+    const blob = [from];
+    tiles[from].land = false;
+    for (let tries = 0; blob.length < size && tries < size * 6; tries++) {
+      const ns = nbs(pickOf(blob)).filter((n) => tiles[n].land);
+      if (!ns.length) continue;
+      const n = pickOf(ns);
+      tiles[n].land = false;
+      blob.push(n);
+    }
+  };
+  const landNow = () => tiles.map((_, i) => i).filter((i) => tiles[i].land);
+  const coastal = (i: number) => nbs(i).some(isWater);
+  const bays = Math.max(2, Math.round(target / 22));
+  for (let k = 0; k < bays; k++) {
+    const coast = landNow().filter(coastal);
+    if (coast.length) carve(pickOf(coast), 2 + Math.floor(rand() * 6));
+  }
+  const lakes = Math.max(1, Math.round(target / 40));
+  for (let k = 0; k < lakes; k++) {
+    const inland = landNow().filter((i) => !coastal(i));
+    if (inland.length) carve(pickOf(inland), 1 + Math.floor(rand() * 4));
+  }
+
+  // Keep only the largest connected piece of land.
+  const seen = new Set<number>();
+  let best: number[] = [];
+  for (const i of landNow()) {
+    if (seen.has(i)) continue;
+    const part = [i];
+    seen.add(i);
+    for (let k = 0; k < part.length; k++) {
+      for (const n of nbs(part[k])) if (tiles[n].land && !seen.has(n)) { seen.add(n); part.push(n); }
+    }
+    if (part.length > best.length) best = part;
+  }
+  const keep = new Set(best);
+  for (const i of landNow()) if (!keep.has(i)) tiles[i].land = false;
+
+  // Trim back to the target size, taking coast tiles that don't split the island.
+  const stillConnected = (without: number) => {
+    const ns = nbs(without).filter((n) => tiles[n].land);
+    if (ns.length <= 1) return true;
+    tiles[without].land = false;
+    const reach = new Set([ns[0]]);
+    const queue = [ns[0]];
+    for (let k = 0; k < queue.length; k++) {
+      for (const n of nbs(queue[k])) if (tiles[n].land && !reach.has(n)) { reach.add(n); queue.push(n); }
+    }
+    tiles[without].land = true;
+    return ns.every((n) => reach.has(n));
+  };
+  let land = landNow();
+  for (let guard = 0; land.length > target && guard < insideCount * 4; guard++) {
+    const i = pickOf(land.filter(coastal));
+    if (i !== undefined && stillConnected(i)) {
+      tiles[i].land = false;
+      land = landNow();
+    }
   }
 
   const shuffled = (xs: number[]) => {
@@ -161,6 +236,20 @@ export function newGame(seats: Seat[], options: Partial<GameOptions>, seed: numb
   const trees = opt.trees;
   for (const i of land) {
     if (rand() < trees) tiles[i].feature = isCoastal(s, i) ? 'palm' : 'pine';
+  }
+
+  // Special ground. Fields and mines start clear of trees so they can be used right away.
+  if (o.specialTiles) {
+    const spots = shuffled(land);
+    let k = 0;
+    for (const kind of Object.keys(TERRAIN_SHARE) as Terrain[]) {
+      const count = Math.max(1, Math.round(land.length * TERRAIN_SHARE[kind]));
+      for (let c = 0; c < count && k < spots.length; c++, k++) {
+        const t = tiles[spots[k]];
+        t.terrain = kind;
+        if (kind !== 'fort' && (t.feature === 'pine' || t.feature === 'palm')) t.feature = null;
+      }
+    }
   }
 
   normalizeCapitals(s);

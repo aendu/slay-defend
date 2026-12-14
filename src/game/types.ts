@@ -11,6 +11,8 @@ export interface Tile {
   /** Unit has used its action (attack / chop) this turn. */
   acted: boolean;
   feature: Feature;
+  /** Special ground (only with the special tiles option): fort, field or gold mine. */
+  terrain?: Terrain;
   /** Money stored in this capital (only meaningful when feature === 'capital'). */
   money: number;
 }
@@ -38,8 +40,19 @@ export interface Player {
 
 export type Building = 'hut' | 'tower' | 'castle';
 
+/** Special ground a tile can have (game option "Special tiles"). */
+export type Terrain = 'fort' | 'field' | 'mine';
+export const TERRAIN_NAMES: Record<Terrain, string> = { fort: 'Fort', field: 'Field', mine: 'Gold mine' };
+/** A unit or building on a fort defends this much more. */
+export const FORT_BONUS = 1;
+/** A field earns this much more; with a hut on it, FIELD_HUT_INCOME more on top. */
+export const FIELD_INCOME = 1;
+export const FIELD_HUT_INCOME = 2;
+/** A gold mine earns this much while a unit stands on it. */
+export const MINE_INCOME = 5;
+
 /** Units that are bought as they are and never merge. */
-export type Special = 'scout' | 'guard' | 'raider';
+export type Special = 'scout' | 'raider' | 'guard' | 'archer' | 'catapult';
 
 export interface SpecialStats {
   name: string;
@@ -50,14 +63,28 @@ export interface SpecialStats {
   defence: number;
   /** Tiles it may move per turn. */
   range: number;
+  /** Ranged units: how far (in tiles, over anything) they shoot. They never capture tiles. */
+  shot?: number;
 }
 
-export const SPECIAL_ORDER: Special[] = ['scout', 'guard', 'raider'];
+export const SPECIAL_ORDER: Special[] = ['scout', 'raider', 'guard', 'archer', 'catapult'];
 export const SPECIALS: Record<Special, SpecialStats> = {
   scout: { name: 'Scout', cost: 15, wage: 3, attack: 1, defence: 1, range: 8 },
-  guard: { name: 'Guard', cost: 24, wage: 10, attack: 0, defence: 3, range: 2 },
-  raider: { name: 'Raider', cost: 40, wage: 20, attack: 4, defence: 1, range: 4 },
+  raider: { name: 'Raider', cost: 40, wage: 12, attack: 4, defence: 1, range: 8 },
+  guard: { name: 'Guard', cost: 24, wage: 4, attack: 0, defence: 3, range: 2 },
+  archer: { name: 'Archer', cost: 20, wage: 6, attack: 2, defence: 0, range: 3, shot: 2 },
+  catapult: { name: 'Catapult', cost: 45, wage: 10, attack: 5, defence: 0, range: 2, shot: 3 },
 };
+
+/** What a unit on the board can be upgraded to: a peasant to an entry special unit, and so on. */
+export const UPGRADES: Record<'peasant' | Special, Special[]> = {
+  peasant: ['scout', 'guard', 'archer'],
+  scout: ['raider'],
+  archer: ['catapult'],
+  raider: [], guard: [], catapult: [],
+};
+/** An upgrade costs this much more, in total, than buying the unit directly. */
+export const UPGRADE_MARKUP = 1.2;
 
 /** A bought unit or building that has not been placed yet. */
 export interface Hand {
@@ -92,11 +119,13 @@ export type Action =
   | { t: 'buyUnit'; cap: number; strength?: number }
   | { t: 'build'; cap: number; kind: Building }
   | { t: 'hire'; cap: number; kind: Special }
+  /** Turn the unit on tile `at` (a peasant, scout or archer) into a special unit, paid by its capital. */
+  | { t: 'upgrade'; at: number; kind: Special }
   | { t: 'place'; to: number }
   | { t: 'cancelHand' }
   | { t: 'endTurn' };
 
-export type TargetKind = 'move' | 'merge' | 'chop' | 'attack' | 'build';
+export type TargetKind = 'move' | 'merge' | 'chop' | 'attack' | 'shoot' | 'build';
 
 export const PEASANT_COST = 10;
 export const TOWER_COST = 15;
@@ -110,7 +139,7 @@ export const HUT_INCOME = 4;
 /** First hut in a territory costs this; each hut already in it adds HUT_COST_STEP. */
 export const HUT_BASE_COST = 12;
 export const HUT_COST_STEP = 2;
-export const WAGES = [0, 2, 6, 18, 54];
+export const WAGES = [0, 2, 6, 18, 30];
 export const UNIT_NAMES = ['', 'Peasant', 'Militia', 'Swordsman', 'Knight'];
 export const MAX_STRENGTH = 4;
 /** How many tiles a unit may move per turn (an attack counts as the last step). */

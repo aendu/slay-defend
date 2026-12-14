@@ -55,5 +55,6 @@ function cleanOptions(raw?: Partial<GameOptions>): GameOptions {
     regions: orRandom(raw?.regions, (v) => Math.round(clamp(v, 0, maxRegions, 3))),
     neutral: orRandom(raw?.neutral, (v) => clamp(v, 0, 0.75, 0.2)),
     rules: raw?.rules === 'multi' ? 'multi' : 'classic',
+    specialTiles: raw?.specialTiles === true,
   };
 }

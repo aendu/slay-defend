@@ -2,13 +2,13 @@ import { nextAction } from './game/ai';
 import { boardSize, hexCenter } from './game/hex';
 import { DEFAULT_OPTIONS, GameOptions, MAX_REGIONS, MAX_REGIONS_ANY, newGame, OrRandom } from './game/mapgen';
 import {
-  allTerritories, apply, buildCost, defence, handTargets, handValue, handWage, idleUnits, income, isLegal, targetsFrom, territoryOf, upkeep, isMulti,
+  allTerritories, apply, buildCost, defence, handTargets, handValue, handWage, idleUnits, income, isLegal, targetsFrom, territoryOf, upkeep, isMulti, upgradePrice,
 } from './game/rules';
 import {
   Action, AiLevel, Building, CASTLE_COST, CASTLE_DEFENCE, GameState, HUT_BASE_COST, HUT_COST_STEP, HUT_INCOME, MOVE_RANGE, UNIT_RANGE, PEASANT_COST, TargetKind, TOWER_COST, TOWER_DEFENCE, TREE_BONUS,
-  Ruleset, RULESET_NAMES, Special, SPECIAL_ORDER, SPECIALS, UNIT_NAMES, WAGES,
+  FIELD_HUT_INCOME, FIELD_INCOME, FORT_BONUS, MINE_INCOME, Ruleset, RULESET_NAMES, Special, Terrain, TERRAIN_NAMES, SPECIAL_ORDER, SPECIALS, UNIT_NAMES, UPGRADE_MARKUP, UPGRADES, WAGES,
 } from './game/types';
-import { appIconSvg, iconSvg, renderBoard, S } from './ui/render';
+import { appIconSvg, iconSvg, renderBoard, S, terrainIconSvg } from './ui/render';
 import { defaultTribes, loadSettings, saveSettings, Settings } from './ui/settings';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -124,7 +124,66 @@ function territoryStats(): { money: number; net: number; income: number; wages: 
 /** Which buy menu is open above the buttons, if any. */
 let buyMenu: 'unit' | 'build' | null = null;
 
+/** The item in hand was picked automatically when the menu opened (and is refunded if the menu is just closed). */
+let autoPicked = false;
+
+/**
+ * Opens (or, if open, closes) a buy menu. Opening puts the default in hand right away, a
+ * peasant or a hut, so a tap on the map can place it without choosing from the menu; it
+ * stays as it is if something of that kind is already held, or a unit is selected (to upgrade).
+ */
+function openBuyMenu(kind: 'unit' | 'build', cap: number) {
+  if (buyMenu === kind) return closeBuyMenuByUser();
+  buyMenu = kind;
+  const g = game!;
+  const h = g.hand?.cap === cap ? g.hand : null;
+  const pick: Action | null = kind === 'unit'
+    ? (selectedUnit === null && h?.kind !== 'unit' ? { t: 'buyUnit', cap, strength: 1 } : null)
+    : (!h || h.kind === 'unit' ? { t: 'build', cap, kind: 'hut' } : null);
+  if (pick && isLegal(g, pick)) {
+    // Whatever was held is handed back for it; closing the menu again refunds the default.
+    autoPicked = true;
+    dispatch(pick);
+  } else renderPanel();
+}
+
+function closeBuyMenuByUser() {
+  buyMenu = null;
+  if (autoPicked && game?.hand) {
+    autoPicked = false;
+    dispatch({ t: 'cancelHand' });
+  } else {
+    autoPicked = false;
+    renderPanel();
+  }
+}
+
 interface MenuItem { icon: string; name: string; info: string; cost: number; action: Action; current: boolean }
+
+/** Short description of each special unit, for the menu. */
+const SPECIAL_INFO: Record<Special, string> = {
+  scout: `Moves ${SPECIALS.scout.range} tiles · Strength ${SPECIALS.scout.attack}`,
+  raider: `Moves ${SPECIALS.raider.range} · Attack ${SPECIALS.raider.attack} · Defence ${SPECIALS.raider.defence}`,
+  guard: `Defence ${SPECIALS.guard.defence} · Can't attack · Moves ${SPECIALS.guard.range}`,
+  archer: `Shoots ${SPECIALS.archer.shot} tiles far · Attack ${SPECIALS.archer.attack} · Defence ${SPECIALS.archer.defence}`,
+  catapult: `Shoots ${SPECIALS.catapult.shot} tiles far · Attack ${SPECIALS.catapult.attack} · Defence ${SPECIALS.catapult.defence}`,
+};
+
+/** Upgrades on offer for the selected unit on the board (multi-unit rules). */
+function upgradeItems(g: GameState): MenuItem[] {
+  if (selectedUnit === null) return [];
+  const t = g.tiles[selectedUnit];
+  const from = t.special ?? (t.unit === 1 ? 'peasant' : null);
+  if (!from) return [];
+  return UPGRADES[from].flatMap((k) => {
+    const price = upgradePrice(g, selectedUnit!, k);
+    return price === null ? [] : [{
+      icon: iconSvg('unit', 1, k), name: `${t.special ? SPECIALS[t.special].name : 'Peasant'} → ${SPECIALS[k].name}`,
+      info: `${SPECIAL_INFO[k]} · Wage ${SPECIALS[k].wage}`, cost: price,
+      action: { t: 'upgrade', at: selectedUnit!, kind: k } as Action, current: false,
+    }];
+  });
+}
 
 /** Everything the Units menu offers: the four normal units, then the special ones. */
 function unitItems(g: GameState, cap: number): { normal: MenuItem[]; special: MenuItem[] } {
@@ -133,13 +192,8 @@ function unitItems(g: GameState, cap: number): { normal: MenuItem[]; special: Me
     icon: iconSvg('unit', n), name: UNIT_NAMES[n], info: `Strength ${n} · Wage ${WAGES[n]}`,
     cost: n * PEASANT_COST, action: { t: 'buyUnit', cap, strength: n } as Action, current: !!h && !h.special && h.strength === n,
   }));
-  const info: Record<Special, string> = {
-    scout: `Moves ${SPECIALS.scout.range} tiles · Strength ${SPECIALS.scout.attack}`,
-    guard: `Defence ${SPECIALS.guard.defence} · Can't attack`,
-    raider: `Attack ${SPECIALS.raider.attack} · Defence ${SPECIALS.raider.defence}`,
-  };
   const special = SPECIAL_ORDER.map((k) => ({
-    icon: iconSvg('unit', 1, k), name: SPECIALS[k].name, info: `${info[k]} · Wage ${SPECIALS[k].wage}`,
+    icon: iconSvg('unit', 1, k), name: SPECIALS[k].name, info: `${SPECIAL_INFO[k]} · Wage ${SPECIALS[k].wage}`,
     cost: SPECIALS[k].cost, action: { t: 'hire', cap, kind: k } as Action, current: h?.special === k,
   }));
   return { normal, special };
@@ -185,8 +239,8 @@ function renderPanel() {
     bu.disabled = bb.disabled = true;
     return;
   }
-  bu.onclick = () => { buyMenu = buyMenu === 'unit' ? null : 'unit'; renderPanel(); };
-  bb.onclick = () => { buyMenu = buyMenu === 'build' ? null : 'build'; renderPanel(); };
+  bu.onclick = () => openBuyMenu('unit', cap);
+  bb.onclick = () => openBuyMenu('build', cap);
   if (!buyMenu) return;
 
   const row = (it: MenuItem, k: number) => `
@@ -197,9 +251,11 @@ function renderPanel() {
   if (buyMenu === 'unit') {
     const { normal, special } = unitItems(g, cap);
     const multi = isMulti(g);
-    items = multi ? [...normal, ...special] : normal;
-    html = normal.map(row).join('') + (multi ? '<div class="sep">Special units · never merge</div>' +
-      special.map((it, k) => row(it, k + normal.length)).join('') : '');
+    const ups = multi ? upgradeItems(g) : [];
+    items = [...ups, ...normal, ...(multi ? special : [])];
+    html = (ups.length ? '<div class="sep">Upgrade the selected unit</div>' + ups.map(row).join('') + '<div class="sep">Buy</div>' : '') +
+      normal.map((it, k) => row(it, k + ups.length)).join('') + (multi ? '<div class="sep">Special units · never merge</div>' +
+      special.map((it, k) => row(it, k + ups.length + normal.length)).join('') : '');
   } else {
     items = buildItems(g, cap);
     html = items.map(row).join('');
@@ -214,6 +270,7 @@ function renderPanel() {
     b.onclick = () => {
       const it = items[+b.dataset.k!];
       buyMenu = null;
+      autoPicked = false;
       if (it.current) renderPanel();
       else dispatch(it.action);
     };
@@ -354,6 +411,13 @@ wrap.addEventListener('wheel', (e) => {
 }, { passive: false });
 wrap.addEventListener('contextmenu', (e) => e.preventDefault());
 
+/** What each special ground does, in a few words. */
+const TERRAIN_INFO: Record<Terrain, string> = {
+  fort: `+${FORT_BONUS} defence to what's on it`,
+  field: `+${FIELD_INCOME} income, +${FIELD_HUT_INCOME} more with a hut`,
+  mine: `+${MINE_INCOME} income with a unit on it`,
+};
+
 /** Name of a tile owner; unclaimed land has none. */
 const ownerName = (o: number) => (o < 0 ? 'Unclaimed' : game!.players[o].name);
 
@@ -364,20 +428,25 @@ function longPress(x: number, y: number) {
   const what = t.unit ? (t.special ? SPECIALS[t.special].name : UNIT_NAMES[t.unit]) + (t.acted ? ' (done)' : '')
     : t.feature ? t.feature[0].toUpperCase() + t.feature.slice(1) : 'Empty';
   const extra = t.feature === 'capital' && t.owner === game.current ? ` · 💰 ${t.money}` : '';
-  toast(`${ownerName(t.owner)}: ${what}${extra} · Defence ${defence(game, i)}`, 2500);
+  const ground = t.terrain ? ` · ${TERRAIN_NAMES[t.terrain]} (${TERRAIN_INFO[t.terrain]})` : '';
+  toast(`${ownerName(t.owner)}: ${what}${extra}${ground} · Defence ${defence(game, i)}`, 3000);
   buzz(10);
 }
 
 function tap(x: number, y: number) {
   if (!game || !isHumanTurn()) return;
-  if (buyMenu) {
-    // A tap on the board just closes an open buy menu.
-    buyMenu = null;
-    renderPanel();
-    return;
-  }
   const i = tileAt(x, y);
   const g = game;
+  if (buyMenu) {
+    // With a menu open, a tap on a marked tile places what is held (the default pick,
+    // say); any other tap just closes the menu, handing back an untouched default pick.
+    if (g.hand && i !== null && handTargets(g).has(i)) {
+      buyMenu = null;
+      autoPicked = false;
+      dispatch({ t: 'place', to: i });
+    } else closeBuyMenuByUser();
+    return;
+  }
 
   // Holding a bought unit or building: place it on a marked tile; a tap outside
   // its territory (water, enemy land, another territory) cancels the purchase.
@@ -439,7 +508,7 @@ function dispatch(a: Action) {
 
   if (a.t === 'move' || a.t === 'place') {
     const kind = a.t === 'move' ? targetsFrom(before, a.from).get(a.to) : handTargets(before).get(a.to);
-    if (kind === 'attack') buzz(25);
+    if (kind === 'attack' || kind === 'shoot') buzz(25);
     selectedUnit = null;
     anchor = a.to;
     // Keep the unit selected if it can still act (moved or merged inside its territory).
@@ -457,6 +526,7 @@ function undo() {
   if (!history.length) return;
   game = history.pop()!;
   selectedUnit = null;
+  autoPicked = false;
   save();
   render();
 }
@@ -550,6 +620,7 @@ function showFullScreen(html: string) {
   overlay.classList.add('full');
   overlay.innerHTML = html;
   overlay.hidden = false;
+  overlay.scrollTop = 0;
 }
 const hideOverlay = () => (overlay.hidden = true);
 
@@ -633,7 +704,8 @@ function optionsSummary(): string {
   const d = sliderDefs(o);
   const part = (k: SliderKey, what: string) => `${showValue(o[k], d[k].fmt).toLowerCase()}${what}`;
   return `${RULESET_NAMES[o.rules]} rules · ${o.size === 'random' ? 'Random' : cap1(o.size)} map · ${part('trees', ' trees')} · ${part('startMoney', '')} · ` +
-    `${part('regions', o.regions === 'random' ? ' regions' : '')} · ${part('neutral', ' unclaimed')}`;
+    `${part('regions', o.regions === 'random' ? ' regions' : '')} · ${part('neutral', ' unclaimed')}` +
+    (o.specialTiles ? ' · special tiles' : '');
 }
 
 function showGameSettings() {
@@ -657,8 +729,10 @@ function showGameSettings() {
     <div class="label">Rules</div>
     <div class="seg">${rules}</div>
     <div class="hint">${o.rules === 'multi'
-      ? 'Adds scouts, guards and raiders. Peasants and militia move only 3 tiles, trees spread a bit slower.'
+      ? 'Adds scouts, raiders, guards, archers and catapults, and upgrades. Peasants and militia move only 3 tiles, trees spread a bit slower.'
       : 'The original game: peasant to knight, every unit moves 4 tiles.'}</div>
+    <label class="toggle" style="margin-top: 8px"><input type="checkbox" id="gs-tiles" ${o.specialTiles ? 'checked' : ''}>
+      <span>Special tiles <span class="hint">— forts, fields and gold mines</span></span></label>
     <div class="label">Map size</div>
     <div class="seg">${sizes}</div>
     ${sliders}
@@ -676,6 +750,10 @@ function showGameSettings() {
     $(`v-${k}`).textContent = showValue(v, d.fmt);
     commit();
   }));
+  ($('gs-tiles') as HTMLInputElement).onchange = (e) => {
+    o.specialTiles = (e.target as HTMLInputElement).checked;
+    commit();
+  };
   overlay.querySelectorAll<HTMLButtonElement>('[data-rules]').forEach((b) => (b.onclick = () => {
     o.rules = b.dataset.rules as Ruleset;
     commit();
@@ -722,7 +800,7 @@ function showAbout(back: () => void) {
       <h2>Project Slay + Defend</h2>
       <div class="version">Version ${__APP_VERSION__}</div>
       <p>A small strategy game for your phone: grow your territory, pay your army and take the whole island.</p>
-      <a href="#" id="about-rules" class="link">Read the rules</a>
+      <a href="#" id="about-rules" class="link">How to play</a>
       <div id="install-help" class="hint" hidden></div>
       <div class="stack">
         <button id="install" class="primary" ${installed ? 'disabled' : ''}>${installed ? 'Installed on this device' : 'Install as app'}</button>
@@ -732,7 +810,7 @@ function showAbout(back: () => void) {
     </div>`);
   $('about-rules').onclick = (e) => {
     e.preventDefault();
-    showRules(() => showAbout(back));
+    showHowTo(() => showAbout(back));
   };
   $('about-close').onclick = back;
   $('install').onclick = async () => {
@@ -753,19 +831,65 @@ function showAbout(back: () => void) {
   };
 }
 
-function showRules(back: () => void) {
+/** The tutorial videos in public/tutorial/, recorded with tutorial/record.html. */
+const TUTORIAL = [
+  { file: '1-goal', title: 'The goal', text: 'Clans, territories, capitals and coins.' },
+  { file: '2-buy', title: 'Buy units and buildings', text: 'Peasants, huts and towers from the Units and Buildings menus.' },
+  { file: '3-move', title: 'Move, merge, clear trees', text: 'Walk through your land, merge units and chop trees.' },
+  { file: '4-attack', title: 'Attack and defend', text: 'Red dots, defence and why you must be stronger.' },
+  { file: '5-turns', title: 'Turns, wages and trees', text: 'Income, wages, graves and growing trees.' },
+];
+
+/** How to play: five short videos, and a link to the detailed rules. */
+function showHowTo(back: () => void) {
   showFullScreen(`
     <div class="page">
     <header class="page-head">
       <h2>How to play</h2>
       <button id="back" class="icon-btn close-x" aria-label="Close">✕</button>
     </header>
+    <div class="page-body howto">
+      <p>Five short videos show everything you need for your first game.</p>
+      <ol class="tutorial">
+        ${TUTORIAL.map((v, k) => `
+        <li>
+          <h3>${k + 1}. ${v.title}</h3>
+          <p class="hint">${v.text}</p>
+          <div class="video">
+            <video src="./tutorial/${v.file}.mp4" poster="./tutorial/${v.file}.jpg" controls playsinline preload="none"></video>
+            <p class="offline" hidden>The videos need an internet connection.</p>
+          </div>
+        </li>`).join('')}
+      </ol>
+      <button id="detailed-rules" class="wide">Detailed rules ›</button>
+    </div>
+    </div>`);
+  const videos = [...document.querySelectorAll<HTMLVideoElement>('.tutorial video')];
+  for (const v of videos) {
+    // Only one video plays at a time.
+    v.addEventListener('play', () => videos.forEach((o) => o !== v && o.pause()));
+    v.addEventListener('error', () => {
+      v.hidden = true;
+      (v.nextElementSibling as HTMLElement).hidden = false;
+    });
+  }
+  $('back').onclick = back;
+  $('detailed-rules').onclick = () => showRules(() => showHowTo(back));
+}
+
+function showRules(back: () => void) {
+  showFullScreen(`
+    <div class="page">
+    <header class="page-head">
+      <button id="back" class="icon-btn back-btn" aria-label="Back to How to play">‹</button>
+      <h2>Detailed rules</h2>
+    </header>
     <div class="rules page-body">
       <ul>
         <li>Win by owning the whole island.</li>
         <li>Connected tiles of your colour form a <b>territory</b>. Territories of 2+ tiles have a <b>capital</b> 🏠 that holds the money.</li>
         <li>Each turn a territory earns <b>+1 per tile</b> (trees earn nothing) and pays <b>wages</b> for its units. If it can't pay, all its units die.</li>
-        <li>Tap a territory, then <b>Units</b> or <b>Buildings</b> to open a menu, pick what to buy and tap a tile to place it. Tap a tile outside the territory to put it back.</li>
+        <li>Tap a territory, then <b>Units</b> or <b>Buildings</b> to open a menu. A peasant (or a hut) is picked right away: tap a marked tile to place it, or choose something else from the menu. Closing the menu, or tapping a tile outside the territory, puts it back.</li>
         <li>A <b>hut</b> gives +${HUT_INCOME} income per round but no defence. Huts must be built next to your capital or another hut. The first hut in a territory costs ${HUT_BASE_COST}, each one already there adds ${HUT_COST_STEP}.</li>
         <li>Drop units onto each other to <b>merge</b> them into stronger ones.</li>
         <li>Tap a unit, then a tile with a <b>red dot</b> to attack. A tile is defended by the strongest unit, tower, castle or capital on it or next to it (same territory). You need to be <b>stronger</b> to take it.</li>
@@ -773,26 +897,33 @@ function showRules(back: () => void) {
         <li>Trees spread on your land at the start of your turn: pines inland (next to 2+ pines), palms along the coast (next to a palm). Units who die leave graves that grow into trees.</li>
         <li>Long-press any tile to see what it is and its defence. Pinch to zoom, drag to pan.</li>
       </ul>
+      <h3>Special tiles</h3>
+      <p class="hint">Switch them on under Game settings before starting a game.</p>
+      <ul>
+        <li>${terrainIconSvg('fort')} A <b>fort</b> gives +${FORT_BONUS} defence to the unit or building on it (that also protects the tiles next to it).</li>
+        <li>${terrainIconSvg('field')} A <b>field</b> earns +${FIELD_INCOME} income, and +${FIELD_HUT_INCOME} more with a hut on it. Under a tree it earns nothing.</li>
+        <li>${terrainIconSvg('mine')} A <b>gold mine</b> earns +${MINE_INCOME} income while one of your units stands on it at the start of your turn.</li>
+      </ul>
       <h3>Multi unit rules</h3>
       <p class="hint">Choose them under Game settings before starting a game.</p>
       <ul>
-        <li><b>Special units</b> are in the lower part of the Units menu. They never merge. A <b>scout</b> moves ${SPECIALS.scout.range} tiles. A <b>guard</b> defends at ${SPECIALS.guard.defence} but can't attack and moves only ${SPECIALS.guard.range} tiles. A <b>raider</b> attacks at ${SPECIALS.raider.attack} but defends only at ${SPECIALS.raider.defence}.</li>
+        <li><b>Special units</b> are in the lower part of the Units menu. They never merge. A <b>scout</b> moves ${SPECIALS.scout.range} tiles. A <b>raider</b> also moves ${SPECIALS.raider.range} tiles and attacks at ${SPECIALS.raider.attack}, but defends only at ${SPECIALS.raider.defence}. A <b>guard</b> defends at ${SPECIALS.guard.defence} but can't attack and moves only ${SPECIALS.guard.range} tiles.</li>
+        <li><b>Archers</b> and <b>catapults</b> shoot instead of attacking: an archer hits a unit or building up to ${SPECIALS.archer.shot} tiles away with strength ${SPECIALS.archer.attack}, a catapult up to ${SPECIALS.catapult.shot} tiles away with strength ${SPECIALS.catapult.attack}, over land and water. What is hit is destroyed (a unit leaves a grave), but the tile stays the enemy's. Shooting is the unit's move. Both defend at 0.</li>
+        <li><b>Upgrades:</b> tap a unit, then open Units. A peasant can become a scout, guard or archer; a scout a raider; an archer a catapult. An upgrade costs about ${Math.round((UPGRADE_MARKUP - 1) * 100)}% more in total than buying the unit directly.</li>
         <li>Peasants and militia move only <b>${UNIT_RANGE[1]} tiles</b>.</li>
         <li>Trees spread only with a <b>3 in 4</b> chance per tile.</li>
       </ul>
       <table>
         <tr><th>Unit</th><th>Str.</th><th>Wage</th></tr>
-        <tr><td>${iconSvg('unit', 1)} Peasant</td><td>1</td><td>2</td></tr>
-        <tr><td>${iconSvg('unit', 2)} Militia</td><td>2</td><td>6</td></tr>
-        <tr><td>${iconSvg('unit', 3)} Swordsman</td><td>3</td><td>18</td></tr>
-        <tr><td>${iconSvg('unit', 4)} Knight</td><td>4</td><td>54</td></tr>
-        <tr><td>${iconSvg('unit', 1, 'scout')} Scout (${SPECIALS.scout.cost})</td><td>${SPECIALS.scout.attack || '–'} / ${SPECIALS.scout.defence}</td><td>${SPECIALS.scout.wage}</td></tr>
-        <tr><td>${iconSvg('unit', 1, 'guard')} Guard (${SPECIALS.guard.cost})</td><td>${SPECIALS.guard.attack || '–'} / ${SPECIALS.guard.defence}</td><td>${SPECIALS.guard.wage}</td></tr>
-        <tr><td>${iconSvg('unit', 1, 'raider')} Raider (${SPECIALS.raider.cost})</td><td>${SPECIALS.raider.attack || '–'} / ${SPECIALS.raider.defence}</td><td>${SPECIALS.raider.wage}</td></tr>
+        <tr><td>${iconSvg('unit', 1)} Peasant</td><td>1</td><td>${WAGES[1]}</td></tr>
+        <tr><td>${iconSvg('unit', 2)} Militia</td><td>2</td><td>${WAGES[2]}</td></tr>
+        <tr><td>${iconSvg('unit', 3)} Swordsman</td><td>3</td><td>${WAGES[3]}</td></tr>
+        <tr><td>${iconSvg('unit', 4)} Knight</td><td>4</td><td>${WAGES[4]}</td></tr>
+        ${SPECIAL_ORDER.map((k) => `<tr><td>${iconSvg('unit', 1, k)} ${SPECIALS[k].name} (${SPECIALS[k].cost})</td><td>${SPECIALS[k].attack || '–'} / ${SPECIALS[k].defence}</td><td>${SPECIALS[k].wage}</td></tr>`).join('')}
         <tr><td>${iconSvg('tower')} Tower (${TOWER_COST})</td><td>${TOWER_DEFENCE}</td><td>0</td></tr>
         <tr><td>${iconSvg('castle')} Castle (${CASTLE_COST})</td><td>${CASTLE_DEFENCE}</td><td>0</td></tr>
         <tr><td>${iconSvg('hut')} Hut (${HUT_BASE_COST}+)</td><td>0</td><td>+${HUT_INCOME}</td></tr>
-        <tr><td>Capital</td><td>1</td><td>—</td></tr>
+        <tr><td>${iconSvg('capital')} Capital</td><td>1</td><td>—</td></tr>
       </table>
     </div>
     </div>`);
@@ -937,7 +1068,7 @@ function showMenu() {
       <button id="m-new">Quit to main menu</button>
     </div>`);
   $('resume').onclick = hideOverlay;
-  $('m-rules').onclick = () => showRules(showMenu);
+  $('m-rules').onclick = () => showHowTo(showMenu);
   $('m-settings').onclick = () => showSettings(showMenu);
   $('m-fit').onclick = () => {
     hideOverlay();
