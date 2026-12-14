@@ -17,7 +17,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 |---|---|---|
 | 1 | Combat | Fixed / deterministic like Slay. Dice may be revisited later. |
 | 2 | Trees | In the MVP, both types (inland "pine" and coastal "palm"). |
-| 3 | Upkeep | Keep Slay's curve: 2 / 6 / 18 / 54. |
+| 3 | Upkeep | 2 / 6 / 18 / 30. Started with Slay's curve (knight 54); lowered in 1.2 because no one, the AI included, ever fielded a knight at 54. |
 | 4 | Modes | Single device only: 1 human vs. AI, and hot-seat with several humans (mixed with AI). No online play. |
 | 5 | Look | Designed together later. MVP uses very simple, self-made graphics (flat shapes + simple glyphs). No original Slay assets. |
 | 6 | Name / language | Placeholder name "Project Slay + Defend". English only. |
@@ -49,7 +49,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 | Territory | Group of connected same-colour hexes; 2+ hexes get a capital that holds the money |
 | Income | +1 per hex without a tree, at start of turn |
 | Units | Peasant (1), Militia (2), Swordsman (3), Knight (4). Only peasants are bought (10); stronger units come from merging (1+1=2, 1+2=3, 2+2=4) |
-| Upkeep | 2 / 6 / 18 / 54 per turn — costs grow steeply with strength |
+| Upkeep | 2 / 6 / 18 / 30 per turn — costs grow steeply with strength |
 | Bankruptcy | Territory can't pay wages → all its units die → graves → trees |
 | Castle | Costs 15, no upkeep, defends at strength 2 |
 | Defence | A unit protects its own hex + neighbouring hexes of its territory. Capital defends at 1 |
@@ -90,16 +90,16 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 
 ### 3.3 Economy
 - **[Must]** Income +1 per tree-free tile, per territory, at turn start.
-- **[Must]** Upkeep: peasant 2, militia 6, swordsman 18, knight 54, deducted at turn start. If a territory can't pay, it goes bankrupt: all its units die and leave graves.
+- **[Must]** Upkeep: peasant 2, militia 6, swordsman 18, knight 30, deducted at turn start. If a territory can't pay, it goes bankrupt: all its units die and leave graves.
 - **[Must]** Buy a peasant (10), a tower (15, defence 2) or a castle (32, defence 3). Buildings have no upkeep.
 - **[Must]** Buildings are bought from the Buildings menu; the button shows the held building.
 - **[Must]** Two buy buttons, *Units* and *Buildings*. Each opens a small menu that lists every option with its price and a short description (units: strength and wage; specials below a divider); unaffordable ones are greyed out. Opening a menu puts its default in hand right away (Units: a peasant, unless a unit on the board is selected for an upgrade; Buildings: a hut, if one can be built), so a tap on a marked tile places it. Picking a row swaps it; the button shows the held item and its price. Closing the menu (button or a tap elsewhere) without placing refunds the default.
 - **[Multi-unit rules]** Special units, bought from the lower part of the Units menu (hidden under Classic rules). They are bought as they are and never merge.
   - *Scout* (15, wage 3): attack 1, defence 1, moves 8 tiles.
-  - *Raider* (40, wage 20): attack 4, defence 1, moves 8 tiles.
+  - *Raider* (40, wage 12): attack 4, defence 1, moves 8 tiles.
   - *Guard* (24, wage 4): defence 3, can't attack, moves only 2 tiles.
   - *Archer* (20, wage 6): shoots 2 tiles far (over land and water) with strength 2; defence 0; moves 3 tiles.
-  - *Catapult* (45, wage 16): shoots 3 tiles far with strength 5; defence 0; moves 2 tiles.
+  - *Catapult* (45, wage 10): shoots 3 tiles far with strength 5; defence 0; moves 2 tiles.
   - Shooting: hits a unit or building (capital, tower, castle, hut) whose defence is lower than the shot's strength. A unit dies and leaves a grave; a building is destroyed (a capital loses its money and is rebuilt elsewhere). The tile stays the enemy's; the shooter stays where it is and has used its move. Archers and catapults never capture tiles.
   - *Upgrades*: select a unit on the board and open Units. Peasant → scout, guard or archer; scout → raider; archer → catapult. Price = 1.2 × the new unit's price − what the old unit cost (peasant 10), so the total is about 20% more than buying directly. The unit keeps its move state.
   - AI: Normal hires a raider to break a strength-3 defence around a capital, castle, tower or hut, a catapult for a defence of 4 within 3 tiles, and a guard when its capital or huts could be taken next turn; it shoots when it can. Hard and Very hard consider every special unit and upgrade in their search. Easy hires none.

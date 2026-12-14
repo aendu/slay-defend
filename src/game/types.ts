@@ -70,10 +70,10 @@ export interface SpecialStats {
 export const SPECIAL_ORDER: Special[] = ['scout', 'raider', 'guard', 'archer', 'catapult'];
 export const SPECIALS: Record<Special, SpecialStats> = {
   scout: { name: 'Scout', cost: 15, wage: 3, attack: 1, defence: 1, range: 8 },
-  raider: { name: 'Raider', cost: 40, wage: 20, attack: 4, defence: 1, range: 8 },
+  raider: { name: 'Raider', cost: 40, wage: 12, attack: 4, defence: 1, range: 8 },
   guard: { name: 'Guard', cost: 24, wage: 4, attack: 0, defence: 3, range: 2 },
   archer: { name: 'Archer', cost: 20, wage: 6, attack: 2, defence: 0, range: 3, shot: 2 },
-  catapult: { name: 'Catapult', cost: 45, wage: 16, attack: 5, defence: 0, range: 2, shot: 3 },
+  catapult: { name: 'Catapult', cost: 45, wage: 10, attack: 5, defence: 0, range: 2, shot: 3 },
 };
 
 /** What a unit on the board can be upgraded to: a peasant to an entry special unit, and so on. */
@@ -139,7 +139,7 @@ export const HUT_INCOME = 4;
 /** First hut in a territory costs this; each hut already in it adds HUT_COST_STEP. */
 export const HUT_BASE_COST = 12;
 export const HUT_COST_STEP = 2;
-export const WAGES = [0, 2, 6, 18, 54];
+export const WAGES = [0, 2, 6, 18, 30];
 export const UNIT_NAMES = ['', 'Peasant', 'Militia', 'Swordsman', 'Knight'];
 export const MAX_STRENGTH = 4;
 /** How many tiles a unit may move per turn (an attack counts as the last step). */
