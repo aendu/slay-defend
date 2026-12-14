@@ -1,4 +1,4 @@
-import { DEFAULT_OPTIONS, GameOptions, MAP_SIZES, MAX_REGIONS, MAX_REGIONS_ANY, OrRandom, PLAYER_COLORS, PLAYER_NAMES, Tribe } from '../game/mapgen';
+import { DEFAULT_OPTIONS, GameOptions, MAP_SIZES, MAX_REGIONS, MAX_REGIONS_ANY, OrRandom, PLAYER_COLORS, PLAYER_NAMES, TILE_AMOUNTS, Tribe } from '../game/mapgen';
 
 export interface Settings {
   /** Draw a per-tribe pattern on tiles (helps colour-blind players). */
@@ -55,6 +55,8 @@ function cleanOptions(raw?: Partial<GameOptions>): GameOptions {
     regions: orRandom(raw?.regions, (v) => Math.round(clamp(v, 0, maxRegions, 3))),
     neutral: orRandom(raw?.neutral, (v) => clamp(v, 0, 0.75, 0.2)),
     rules: raw?.rules === 'multi' ? 'multi' : 'classic',
-    specialTiles: raw?.specialTiles === true,
+    // Before 1.3 this was a switch: on = "some"; off was the default, so it becomes today's default.
+    specialTiles: (raw?.specialTiles as unknown) === true ? 2 : (raw?.specialTiles as unknown) === false ? d.specialTiles
+      : orRandom(raw?.specialTiles, (v) => Math.round(clamp(v, 0, TILE_AMOUNTS.length - 1, 2))),
   };
 }

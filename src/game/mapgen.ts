@@ -41,15 +41,24 @@ export interface GameOptions {
   /** Rule set: classic, or multi unit (special units). */
   rules: Ruleset;
   /** Scatter forts, fields and gold mines over the island. */
-  specialTiles: boolean;
+  /** Amount of special tiles: 0 none, 1 few, 2 some, 3 a lot (see TILE_AMOUNTS). */
+  specialTiles: OrRandom;
 }
 
 /** Share of the land that gets each kind of special ground (at least one of each). */
+/** Share of the land each special tile takes at the amount "some". */
 export const TERRAIN_SHARE: Record<Terrain, number> = { fort: 0.04, field: 0.07, mine: 0.025 };
+/** Names of the special-tile amounts and how many tiles each places, relative to "some". */
+export const TILE_AMOUNTS = [
+  { name: 'None', factor: 0 },
+  { name: 'Few', factor: 0.5 },
+  { name: 'Some', factor: 1 },
+  { name: 'A lot', factor: 2 },
+];
 
 /** New players start with every map option random and the classic rules. */
 export const DEFAULT_OPTIONS: GameOptions = {
-  size: 'random', trees: 'random', startMoney: 'random', regions: 'random', neutral: 'random', rules: 'classic', specialTiles: false,
+  size: 'random', trees: 'random', startMoney: 'random', regions: 'random', neutral: 'random', rules: 'classic', specialTiles: 'random',
 };
 /** Most starting regions on any map size (the regions slider's range when the size is random). */
 export const MAX_REGIONS_ANY = Math.max(...Object.values(MAX_REGIONS));
@@ -239,11 +248,16 @@ export function newGame(seats: Seat[], options: Partial<GameOptions>, seed: numb
   }
 
   // Special ground. Fields and mines start clear of trees so they can be used right away.
-  if (o.specialTiles) {
+  // The random amount comes from its own generator, so it doesn't change the island.
+  const amount = o.specialTiles === 'random'
+    ? Math.floor(rng(seed ^ 0x51ec7a1)() * TILE_AMOUNTS.length)
+    : Math.min(TILE_AMOUNTS.length - 1, Math.max(0, Math.round(+o.specialTiles)));
+  const factor = TILE_AMOUNTS[amount].factor;
+  if (factor > 0) {
     const spots = shuffled(land);
     let k = 0;
     for (const kind of Object.keys(TERRAIN_SHARE) as Terrain[]) {
-      const count = Math.max(1, Math.round(land.length * TERRAIN_SHARE[kind]));
+      const count = Math.max(1, Math.round(land.length * TERRAIN_SHARE[kind] * factor));
       for (let c = 0; c < count && k < spots.length; c++, k++) {
         const t = tiles[spots[k]];
         t.terrain = kind;

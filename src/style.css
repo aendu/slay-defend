@@ -290,9 +290,8 @@ button.buy .cost { font-size: 17px; font-weight: 700; font-variant-numeric: tabu
 .seat button.ai.hard { background: #f0d3cf; }
 .seat button.ai.veryhard { background: #e3b4ae; }
 
-/* ---------- setup gear + game settings sliders */
+/* ---------- game settings sliders */
 .card { position: relative; }
-.card .gear { position: absolute; top: 8px; right: 8px; color: var(--ink); font-size: 24px; }
 .card h1 { padding-right: 44px; }
 .slider { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 2px 8px; margin-top: 12px; font-weight: 600; }
 .slider b { font-variant-numeric: tabular-nums; }
@@ -318,7 +317,6 @@ button.buy .cost { font-size: 17px; font-weight: 700; font-variant-numeric: tabu
   text-align: center;
   padding: calc(28px + var(--safe-t)) 20px 22px;
 }
-.start-hero .gear { position: absolute; top: calc(8px + var(--safe-t)); right: 8px; color: #fff; font-size: 26px; background: none; }
 .start-hero h1 { margin: 12px 0 2px; font-size: 26px; letter-spacing: 0.2px; }
 .start-hero .sub { color: #cfe0ec; font-size: 15px; }
 .app-icon-btn {
