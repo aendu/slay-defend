@@ -115,6 +115,9 @@ function attackScore(s: GameState, n: number, p: number, myTerr: Set<number>, _p
   if (t.feature === 'castle') score += 5;
   if (t.feature === 'hut') score += 3;
   if (t.feature === 'pine' || t.feature === 'palm') score -= 0.5;
+  if (t.terrain === 'mine') score += 4;
+  if (t.terrain === 'fort') score += 2;
+  if (t.terrain === 'field') score += 1.5;
   score += t.unit * 2;
   // Joining up with another of my territories is valuable.
   if (nb(s, n).some((x) => s.tiles[x].owner === p && !myTerr.has(x))) score += 3;
@@ -141,6 +144,8 @@ function bestTarget(
         score = 10 + Math.max(0, lookaheadScore(s, a, to)) + 0.1 * attackScore(s, to, p, terr, prof);
       } else score = 10 + attackScore(s, to, p, terr, prof);
     } else if (kind === 'chop') score = 5;
+    // Man an empty gold mine of ours (unless this unit already sits on one).
+    else if (kind === 'move' && s.tiles[to].terrain === 'mine' && (from === null || s.tiles[from].terrain !== 'mine')) score = 7;
     if (score > 0 && (!best || score > best.score)) best = { to, kind, score };
   }
   return best;
@@ -165,9 +170,12 @@ export function nextAction(s: GameState): Action {
     const targets = handTargets(s);
     if (s.hand.kind !== 'unit') {
       const enemyNear = (i: number) => nb(s, i).some((n) => s.tiles[n].land && s.tiles[n].owner !== p);
-      // Towers and castles go to the front line, huts as far from it as possible.
+      // Towers and castles go to the front line (on a fort if there is one), huts as far
+      // from it as possible (on a field if there is one).
       const spots = [...targets.keys()].filter((i) => enemyNear(i) === (s.hand!.kind !== 'hut'));
-      const to = spots[0] ?? [...targets.keys()][0];
+      const ground = s.hand.kind === 'hut' ? 'field' : 'fort';
+      const to = spots.find((i) => s.tiles[i].terrain === ground) ?? spots[0]
+        ?? [...targets.keys()].find((i) => s.tiles[i].terrain === ground) ?? [...targets.keys()][0];
       return to !== undefined ? { t: 'place', to } : { t: 'cancelHand' };
     }
     const terrList = territoryOf(s, s.hand.cap);
@@ -392,7 +400,7 @@ function bestPlace(s: GameState, p: number): { to: number; v: number } {
   if (!s.hand) return best;
   const front = frontier(s, new Set(territoryOf(s, s.hand.cap)));
   for (const [to, kind] of handTargets(s)) {
-    if ((kind === 'move' || (kind === 'build' && s.hand.kind !== 'hut')) && !front.has(to)) continue;
+    if ((kind === 'move' || (kind === 'build' && s.hand.kind !== 'hut')) && !front.has(to) && !s.tiles[to].terrain) continue;
     const v = evaluate(apply(s, { t: 'place', to }), p);
     if (v > best.v) best = { to, v };
   }
@@ -445,7 +453,7 @@ function veryHardAction(s: GameState): Action {
     // Units on the board.
     for (const i of terr.tiles) {
       for (const [to, kind] of targetsFrom(s, i)) {
-        if (kind === 'move' && !front.has(to)) continue;
+        if (kind === 'move' && !front.has(to) && !s.tiles[to].terrain) continue;
         consider({ t: 'move', from: i, to }, evaluate(apply(s, { t: 'move', from: i, to }), p));
       }
     }

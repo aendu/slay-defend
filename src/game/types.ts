@@ -11,6 +11,8 @@ export interface Tile {
   /** Unit has used its action (attack / chop) this turn. */
   acted: boolean;
   feature: Feature;
+  /** Special ground (only with the special tiles option): fort, field or gold mine. */
+  terrain?: Terrain;
   /** Money stored in this capital (only meaningful when feature === 'capital'). */
   money: number;
 }
@@ -37,6 +39,17 @@ export interface Player {
 }
 
 export type Building = 'hut' | 'tower' | 'castle';
+
+/** Special ground a tile can have (game option "Special tiles"). */
+export type Terrain = 'fort' | 'field' | 'mine';
+export const TERRAIN_NAMES: Record<Terrain, string> = { fort: 'Fort', field: 'Field', mine: 'Gold mine' };
+/** A unit or building on a fort defends this much more. */
+export const FORT_BONUS = 1;
+/** A field earns this much more; with a hut on it, FIELD_HUT_INCOME more on top. */
+export const FIELD_INCOME = 1;
+export const FIELD_HUT_INCOME = 2;
+/** A gold mine earns this much while a unit stands on it. */
+export const MINE_INCOME = 5;
 
 /** Units that are bought as they are and never merge. */
 export type Special = 'scout' | 'guard' | 'raider';

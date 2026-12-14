@@ -91,7 +91,7 @@ button.primary { background: var(--accent); color: #fff; }
   display: block;
   touch-action: none;
 }
-#board .glyph, #board .hl, #board .border { pointer-events: none; }
+#board .glyph, #board .hl, #board .border, #board .terrain { pointer-events: none; }
 
 @keyframes bob {
   0%, 100% { transform: translateY(0); }

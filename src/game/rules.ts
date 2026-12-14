@@ -2,7 +2,7 @@ import { neighbors, neighborsDir } from './hex';
 import {
   Action, Building, CAPITAL_DEFENCE, CASTLE_COST, CASTLE_DEFENCE, GameState, Hand, HUT_BASE_COST, HUT_COST_STEP,
   HUT_INCOME, MAX_STRENGTH, MOVE_RANGE, UNIT_RANGE,
-  PEASANT_COST, Special, SPECIALS, TargetKind, Tile, TOWER_COST, TOWER_DEFENCE, TREE_BONUS, TREE_GROW_CHANCE, WAGES,
+  FIELD_HUT_INCOME, FIELD_INCOME, FORT_BONUS, MINE_INCOME, PEASANT_COST, Special, SPECIALS, TargetKind, Tile, TOWER_COST, TOWER_DEFENCE, TREE_BONUS, TREE_GROW_CHANCE, WAGES,
 } from './types';
 
 export const nb = (s: GameState, i: number) => neighbors(i, s.w, s.h);
@@ -53,8 +53,17 @@ export function allTerritories(s: GameState, owner?: number): Territory[] {
 }
 
 export function income(s: GameState, tiles: number[]): number {
-  const land = tiles.filter((i) => !isTree(s.tiles[i]) && s.tiles[i].feature !== 'grave').length;
-  return land + HUT_INCOME * tiles.filter((i) => s.tiles[i].feature === 'hut').length;
+  return tiles.reduce((sum, i) => sum + tileIncome(s.tiles[i]), 0);
+}
+
+/** What one tile earns per round: 1, nothing under a tree or grave, plus huts and special ground. */
+export function tileIncome(t: Tile): number {
+  if (isTree(t) || t.feature === 'grave') return 0;
+  const hut = t.feature === 'hut';
+  let v = 1 + (hut ? HUT_INCOME : 0);
+  if (t.terrain === 'field') v += FIELD_INCOME + (hut ? FIELD_HUT_INCOME : 0);
+  if (t.terrain === 'mine' && t.unit) v += MINE_INCOME;
+  return v;
 }
 
 /** Price of the next hut in the territory of capital `cap`: 12 + 2 per hut already there. */
@@ -103,11 +112,14 @@ export function upkeep(s: GameState, tiles: number[]): number {
 // ---------------------------------------------------------------- defence
 
 function ownDefence(t: Tile): number {
-  if (t.unit) return t.special ? SPECIALS[t.special].defence : t.unit;
-  if (t.feature === 'tower') return TOWER_DEFENCE;
-  if (t.feature === 'castle') return CASTLE_DEFENCE;
-  if (t.feature === 'capital') return CAPITAL_DEFENCE;
-  return 0;
+  const base = t.unit ? (t.special ? SPECIALS[t.special].defence : t.unit)
+    : t.feature === 'tower' ? TOWER_DEFENCE
+    : t.feature === 'castle' ? CASTLE_DEFENCE
+    : t.feature === 'capital' ? CAPITAL_DEFENCE
+    : 0;
+  // A fort adds to whatever stands or is built on it (a hut too), not to empty ground.
+  const occupied = t.unit > 0 || t.feature === 'tower' || t.feature === 'castle' || t.feature === 'capital' || t.feature === 'hut';
+  return base + (t.terrain === 'fort' && occupied ? FORT_BONUS : 0);
 }
 
 /** Strength an attacker must beat (strictly) to take tile i. */

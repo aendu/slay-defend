@@ -35,6 +35,8 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 | 19 | About & install | Tapping the app icon opens About: short description, "Read the rules" link, "Install as app" (browser install prompt, or Add-to-Home-Screen instructions on iPhone), Close, and "Made with love by Kramer Künstler". The site has a web manifest, home-screen icons and an offline service worker. |
 | 20 | Buy menus | Instead of tapping through options, the Units and Buildings buttons each open a small menu to pick from (units 1–4 can be bought outright; under the multi-unit rules specials sit below a divider). |
 | 21 | Rule sets | Game settings has a **Rules** choice: *Classic* (default; the 1.0 game) or *Multi unit* (special units Scout, Guard, Raider; Peasant and Militia move 3 tiles; trees spread with a 75% chance). Stored in the save; older saves load as Classic. |
+| 22 | Map shape | Islands are more fractured: bays cut into the coast, small lakes inland, then the land is trimmed back along the coast to the usual size (about 68% of the inner area). The island always stays one connected piece. |
+| 23 | Special tiles | Game settings toggle **Special tiles** (default off). Scatters *forts* (~4% of land: +1 defence to the unit or building on it, which also covers its neighbours), *fields* (~7%: +1 income, +2 more with a hut on it, nothing under a tree) and *gold mines* (~2.5%: +5 income while a unit stands on it at the start of the turn). At least one of each; fields and mines start without trees. Works with both rule sets. |
 | 8 | Defaults | 6 players total, 1 human + 5 AI; map size and all map options random (decision 17). Adjustable in setup. |
 
 ---

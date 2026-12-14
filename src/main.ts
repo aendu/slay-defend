@@ -6,9 +6,9 @@ import {
 } from './game/rules';
 import {
   Action, AiLevel, Building, CASTLE_COST, CASTLE_DEFENCE, GameState, HUT_BASE_COST, HUT_COST_STEP, HUT_INCOME, MOVE_RANGE, UNIT_RANGE, PEASANT_COST, TargetKind, TOWER_COST, TOWER_DEFENCE, TREE_BONUS,
-  Ruleset, RULESET_NAMES, Special, SPECIAL_ORDER, SPECIALS, UNIT_NAMES, WAGES,
+  FIELD_HUT_INCOME, FIELD_INCOME, FORT_BONUS, MINE_INCOME, Ruleset, RULESET_NAMES, Special, Terrain, TERRAIN_NAMES, SPECIAL_ORDER, SPECIALS, UNIT_NAMES, WAGES,
 } from './game/types';
-import { appIconSvg, iconSvg, renderBoard, S } from './ui/render';
+import { appIconSvg, iconSvg, renderBoard, S, terrainIconSvg } from './ui/render';
 import { defaultTribes, loadSettings, saveSettings, Settings } from './ui/settings';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -354,6 +354,13 @@ wrap.addEventListener('wheel', (e) => {
 }, { passive: false });
 wrap.addEventListener('contextmenu', (e) => e.preventDefault());
 
+/** What each special ground does, in a few words. */
+const TERRAIN_INFO: Record<Terrain, string> = {
+  fort: `+${FORT_BONUS} defence to what's on it`,
+  field: `+${FIELD_INCOME} income, +${FIELD_HUT_INCOME} more with a hut`,
+  mine: `+${MINE_INCOME} income with a unit on it`,
+};
+
 /** Name of a tile owner; unclaimed land has none. */
 const ownerName = (o: number) => (o < 0 ? 'Unclaimed' : game!.players[o].name);
 
@@ -364,7 +371,8 @@ function longPress(x: number, y: number) {
   const what = t.unit ? (t.special ? SPECIALS[t.special].name : UNIT_NAMES[t.unit]) + (t.acted ? ' (done)' : '')
     : t.feature ? t.feature[0].toUpperCase() + t.feature.slice(1) : 'Empty';
   const extra = t.feature === 'capital' && t.owner === game.current ? ` · 💰 ${t.money}` : '';
-  toast(`${ownerName(t.owner)}: ${what}${extra} · Defence ${defence(game, i)}`, 2500);
+  const ground = t.terrain ? ` · ${TERRAIN_NAMES[t.terrain]} (${TERRAIN_INFO[t.terrain]})` : '';
+  toast(`${ownerName(t.owner)}: ${what}${extra}${ground} · Defence ${defence(game, i)}`, 3000);
   buzz(10);
 }
 
@@ -633,7 +641,8 @@ function optionsSummary(): string {
   const d = sliderDefs(o);
   const part = (k: SliderKey, what: string) => `${showValue(o[k], d[k].fmt).toLowerCase()}${what}`;
   return `${RULESET_NAMES[o.rules]} rules · ${o.size === 'random' ? 'Random' : cap1(o.size)} map · ${part('trees', ' trees')} · ${part('startMoney', '')} · ` +
-    `${part('regions', o.regions === 'random' ? ' regions' : '')} · ${part('neutral', ' unclaimed')}`;
+    `${part('regions', o.regions === 'random' ? ' regions' : '')} · ${part('neutral', ' unclaimed')}` +
+    (o.specialTiles ? ' · special tiles' : '');
 }
 
 function showGameSettings() {
@@ -659,6 +668,8 @@ function showGameSettings() {
     <div class="hint">${o.rules === 'multi'
       ? 'Adds scouts, guards and raiders. Peasants and militia move only 3 tiles, trees spread a bit slower.'
       : 'The original game: peasant to knight, every unit moves 4 tiles.'}</div>
+    <label class="toggle" style="margin-top: 8px"><input type="checkbox" id="gs-tiles" ${o.specialTiles ? 'checked' : ''}>
+      <span>Special tiles <span class="hint">— forts, fields and gold mines</span></span></label>
     <div class="label">Map size</div>
     <div class="seg">${sizes}</div>
     ${sliders}
@@ -676,6 +687,10 @@ function showGameSettings() {
     $(`v-${k}`).textContent = showValue(v, d.fmt);
     commit();
   }));
+  ($('gs-tiles') as HTMLInputElement).onchange = (e) => {
+    o.specialTiles = (e.target as HTMLInputElement).checked;
+    commit();
+  };
   overlay.querySelectorAll<HTMLButtonElement>('[data-rules]').forEach((b) => (b.onclick = () => {
     o.rules = b.dataset.rules as Ruleset;
     commit();
@@ -772,6 +787,13 @@ function showRules(back: () => void) {
         <li>Each unit moves <b>once per turn</b>, up to <b>${MOVE_RANGE} tiles</b> through its own territory. Attacking or chopping a tree counts as that move. Merging does not: two unmoved units merge into one that can still move, but merging into a unit that already moved gives a unit that is done. Newly bought units are placed anywhere in the territory and can still move. Chopping a tree earns the territory <b>+${TREE_BONUS} coins</b>.</li>
         <li>Trees spread on your land at the start of your turn: pines inland (next to 2+ pines), palms along the coast (next to a palm). Units who die leave graves that grow into trees.</li>
         <li>Long-press any tile to see what it is and its defence. Pinch to zoom, drag to pan.</li>
+      </ul>
+      <h3>Special tiles</h3>
+      <p class="hint">Switch them on under Game settings before starting a game.</p>
+      <ul>
+        <li>${terrainIconSvg('fort')} A <b>fort</b> gives +${FORT_BONUS} defence to the unit or building on it (that also protects the tiles next to it).</li>
+        <li>${terrainIconSvg('field')} A <b>field</b> earns +${FIELD_INCOME} income, and +${FIELD_HUT_INCOME} more with a hut on it. Under a tree it earns nothing.</li>
+        <li>${terrainIconSvg('mine')} A <b>gold mine</b> earns +${MINE_INCOME} income while one of your units stands on it at the start of your turn.</li>
       </ul>
       <h3>Multi unit rules</h3>
       <p class="hint">Choose them under Game settings before starting a game.</p>

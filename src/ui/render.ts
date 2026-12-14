@@ -1,5 +1,5 @@
 import { boardSize, corner, EDGE_CORNERS, hexCenter, neighborsDir } from '../game/hex';
-import { GameState, Special, TargetKind } from '../game/types';
+import { GameState, Special, TargetKind, Terrain } from '../game/types';
 
 export const S = 20; // hex radius in board units
 /** Fill of land nobody owns yet. */
@@ -160,6 +160,28 @@ export function appIconSvg(rounded = true, size?: number): string {
 }
 
 /** Stand-alone SVG icon of a unit or building, for buttons. */
+// --- Special ground, drawn under whatever stands on the tile ---
+const FORT_WALL = (() => {
+  const pts = [0, 1, 2, 3, 4, 5].map((k) => corner(k, S * 0.8));
+  return 'M' + pts.map(([x, y]) => `${f(x)},${f(y)}`).join('L') + 'Z';
+})();
+const TERRAIN: Record<Terrain, string> = {
+  // Stone ring with gaps, like battlements.
+  fort: `<path d="${FORT_WALL}" fill="none" stroke="#3d434a" stroke-width="2.6" stroke-dasharray="4.5 2.2" opacity=".8"/>`,
+  // Ploughed furrows.
+  field: [-9, -3, 3, 9].map((y) => `<path d="M-12.5,${y} q3.1,-1.6 6.2,0 t6.2,0 t6.2,0 t6.2,0" fill="none" stroke="#7a5c12" stroke-width="1.6" stroke-linecap="round" opacity=".5"/>`).join(''),
+  // A small heap of gold at the bottom of the tile.
+  mine: `<g transform="translate(0,11.5) scale(1.35)" stroke="${INK}" stroke-width=".9" stroke-linejoin="round">` +
+    `<path d="M-6.5,2.2 L-4.6,-1.6 L-1.6,-2.2 L0,1.2 L-1.8,2.6Z" fill="#f2c94c"/>` +
+    `<path d="M0.4,2.6 L1.2,-1.4 L4.2,-2.6 L6.6,0.4 L4.8,2.8Z" fill="#e0b13a"/>` +
+    `<path d="M-2.6,-1.6 L-0.6,-4.8 L2.4,-3.6 L1.6,-1Z" fill="#ffe08a"/></g>`,
+};
+
+/** Small hex icon of a special ground type (for menus and the rules page). */
+export function terrainIconSvg(kind: Terrain): string {
+  return `<svg class="icon" viewBox="-21 -21 42 42" aria-hidden="true"><path d="${HEX_PATH}" fill="${UNCLAIMED}" stroke="#0d2a3d" stroke-width="1.6"/>${TERRAIN[kind]}</svg>`;
+}
+
 export function iconSvg(kind: 'unit' | 'tower' | 'castle' | 'hut', strength = 1, special?: Special): string {
   const body = kind === 'unit' ? unitGlyph(strength, special) : kind === 'tower' ? TOWER : kind === 'castle' ? CASTLE : HUT;
   return `<svg class="icon" viewBox="-14 -14.5 28 28" aria-hidden="true">${body}</svg>`;
@@ -183,6 +205,13 @@ export function renderBoard(s: GameState, v: View): string {
     const [x, y] = hexCenter(i, s.w, S);
     parts.push(`<path class="hl" transform="translate(${f(x)},${f(y)})" d="${HEX_PATH}" fill="#fff" opacity=".28"/>`);
   }
+
+  // Special ground.
+  s.tiles.forEach((t, i) => {
+    if (!t.land || !t.terrain) return;
+    const [x, y] = hexCenter(i, s.w, S);
+    parts.push(`<g class="terrain" transform="translate(${f(x)},${f(y)})">${TERRAIN[t.terrain]}</g>`);
+  });
 
   // Borders between owners and along the coast.
   const coast: string[] = [];
