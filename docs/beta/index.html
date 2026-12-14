@@ -59,7 +59,7 @@
     <div class="about">
       ${Fn()}
       <h2>Project Slay + Defend</h2>
-      <div class="version">Version 1.2.0-beta.5</div>
+      <div class="version">Version 1.2.0</div>
       <p>A small strategy game for your phone: grow your territory, pay your army and take the whole island.</p>
       <a href="#" id="about-rules" class="link">How to play</a>
       <div id="install-help" class="hint" hidden></div>
@@ -184,7 +184,7 @@
       <button id="m-settings">Settings</button>
       <button id="m-fit">Reset zoom</button>
       <button id="m-new">Quit to main menu</button>
-    </div>`),v("resume").onclick=St,v("m-rules").onclick=()=>Ke(le),v("m-settings").onclick=()=>Je(le),v("m-fit").onclick=()=>{St(),qe()},v("m-new").onclick=bt}v("undo-btn").onclick=bo;v("end-btn").onclick=yo;v("menu-btn").onclick=le;v("player-chip").addEventListener("click",t=>{p&&t.target.closest(".swatch")&&Ao()});let yn=window.innerWidth;window.addEventListener("resize",()=>{Math.abs(window.innerWidth-yn)>40&&qe(),yn=window.innerWidth});document.addEventListener("gesturestart",t=>t.preventDefault());document.addEventListener("dblclick",t=>t.preventDefault(),{passive:!1});const ca=location.protocol.startsWith("http");ca&&"serviceWorker"in navigator&&navigator.serviceWorker.register("./sw.js").catch(()=>{});let ua="";function da(t){sessionStorage.setItem("reloadedFor",t),location.reload()}async function en(){if(!(!ca||!navigator.onLine))try{const t=await fetch("./version.json",{cache:"no-store"});if(!t.ok)return;const{version:e}=await t.json();if(!e||e==="1.2.0-beta.5"||sessionStorage.getItem("reloadedFor")===e)return;Xn=!0,ua=e,await navigator.serviceWorker?.getRegistration().then(n=>n?.update()).catch(()=>{}),!z.hidden&&z.querySelector(".start")&&da(e)}catch{}}document.addEventListener("visibilitychange",()=>{document.visibilityState==="visible"&&en()});window.addEventListener("pageshow",t=>{t.persisted&&en()});en();bt();
+    </div>`),v("resume").onclick=St,v("m-rules").onclick=()=>Ke(le),v("m-settings").onclick=()=>Je(le),v("m-fit").onclick=()=>{St(),qe()},v("m-new").onclick=bt}v("undo-btn").onclick=bo;v("end-btn").onclick=yo;v("menu-btn").onclick=le;v("player-chip").addEventListener("click",t=>{p&&t.target.closest(".swatch")&&Ao()});let yn=window.innerWidth;window.addEventListener("resize",()=>{Math.abs(window.innerWidth-yn)>40&&qe(),yn=window.innerWidth});document.addEventListener("gesturestart",t=>t.preventDefault());document.addEventListener("dblclick",t=>t.preventDefault(),{passive:!1});const ca=location.protocol.startsWith("http");ca&&"serviceWorker"in navigator&&navigator.serviceWorker.register("./sw.js").catch(()=>{});let ua="";function da(t){sessionStorage.setItem("reloadedFor",t),location.reload()}async function en(){if(!(!ca||!navigator.onLine))try{const t=await fetch("./version.json",{cache:"no-store"});if(!t.ok)return;const{version:e}=await t.json();if(!e||e==="1.2.0"||sessionStorage.getItem("reloadedFor")===e)return;Xn=!0,ua=e,await navigator.serviceWorker?.getRegistration().then(n=>n?.update()).catch(()=>{}),!z.hidden&&z.querySelector(".start")&&da(e)}catch{}}document.addEventListener("visibilitychange",()=>{document.visibilityState==="visible"&&en()});window.addEventListener("pageshow",t=>{t.persisted&&en()});en();bt();
 
 </script>
   <style>
