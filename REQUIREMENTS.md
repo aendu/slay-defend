@@ -93,7 +93,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 - **[Must]** Upkeep: peasant 2, militia 6, swordsman 18, knight 54, deducted at turn start. If a territory can't pay, it goes bankrupt: all its units die and leave graves.
 - **[Must]** Buy a peasant (10), a tower (15, defence 2) or a castle (32, defence 3). Buildings have no upkeep.
 - **[Must]** Buildings are bought from the Buildings menu; the button shows the held building.
-- **[Must]** Two buy buttons, *Units* and *Buildings*. Each opens a small menu that lists every option with its price and a short description (units: strength and wage; specials below a divider); unaffordable ones are greyed out. Picking one puts it in hand; the button then shows the held item and its price, and opening the menu again swaps it. A tap on the map closes an open menu.
+- **[Must]** Two buy buttons, *Units* and *Buildings*. Each opens a small menu that lists every option with its price and a short description (units: strength and wage; specials below a divider); unaffordable ones are greyed out. Opening a menu puts its default in hand right away (Units: a peasant, unless a unit on the board is selected for an upgrade; Buildings: a hut, if one can be built), so a tap on a marked tile places it. Picking a row swaps it; the button shows the held item and its price. Closing the menu (button or a tap elsewhere) without placing refunds the default.
 - **[Multi-unit rules]** Special units, bought from the lower part of the Units menu (hidden under Classic rules). They are bought as they are and never merge.
   - *Scout* (15, wage 3): attack 1, defence 1, moves 8 tiles.
   - *Raider* (40, wage 20): attack 4, defence 1, moves 8 tiles.

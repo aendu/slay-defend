@@ -124,6 +124,40 @@ function territoryStats(): { money: number; net: number; income: number; wages: 
 /** Which buy menu is open above the buttons, if any. */
 let buyMenu: 'unit' | 'build' | null = null;
 
+/** The item in hand was picked automatically when the menu opened (and is refunded if the menu is just closed). */
+let autoPicked = false;
+
+/**
+ * Opens (or, if open, closes) a buy menu. Opening puts the default in hand right away, a
+ * peasant or a hut, so a tap on the map can place it without choosing from the menu; it
+ * stays as it is if something of that kind is already held, or a unit is selected (to upgrade).
+ */
+function openBuyMenu(kind: 'unit' | 'build', cap: number) {
+  if (buyMenu === kind) return closeBuyMenuByUser();
+  buyMenu = kind;
+  const g = game!;
+  const h = g.hand?.cap === cap ? g.hand : null;
+  const pick: Action | null = kind === 'unit'
+    ? (selectedUnit === null && h?.kind !== 'unit' ? { t: 'buyUnit', cap, strength: 1 } : null)
+    : (!h || h.kind === 'unit' ? { t: 'build', cap, kind: 'hut' } : null);
+  if (pick && isLegal(g, pick)) {
+    // Whatever was held is handed back for it; closing the menu again refunds the default.
+    autoPicked = true;
+    dispatch(pick);
+  } else renderPanel();
+}
+
+function closeBuyMenuByUser() {
+  buyMenu = null;
+  if (autoPicked && game?.hand) {
+    autoPicked = false;
+    dispatch({ t: 'cancelHand' });
+  } else {
+    autoPicked = false;
+    renderPanel();
+  }
+}
+
 interface MenuItem { icon: string; name: string; info: string; cost: number; action: Action; current: boolean }
 
 /** Short description of each special unit, for the menu. */
@@ -205,8 +239,8 @@ function renderPanel() {
     bu.disabled = bb.disabled = true;
     return;
   }
-  bu.onclick = () => { buyMenu = buyMenu === 'unit' ? null : 'unit'; renderPanel(); };
-  bb.onclick = () => { buyMenu = buyMenu === 'build' ? null : 'build'; renderPanel(); };
+  bu.onclick = () => openBuyMenu('unit', cap);
+  bb.onclick = () => openBuyMenu('build', cap);
   if (!buyMenu) return;
 
   const row = (it: MenuItem, k: number) => `
@@ -236,6 +270,7 @@ function renderPanel() {
     b.onclick = () => {
       const it = items[+b.dataset.k!];
       buyMenu = null;
+      autoPicked = false;
       if (it.current) renderPanel();
       else dispatch(it.action);
     };
@@ -400,14 +435,18 @@ function longPress(x: number, y: number) {
 
 function tap(x: number, y: number) {
   if (!game || !isHumanTurn()) return;
-  if (buyMenu) {
-    // A tap on the board just closes an open buy menu.
-    buyMenu = null;
-    renderPanel();
-    return;
-  }
   const i = tileAt(x, y);
   const g = game;
+  if (buyMenu) {
+    // With a menu open, a tap on a marked tile places what is held (the default pick,
+    // say); any other tap just closes the menu, handing back an untouched default pick.
+    if (g.hand && i !== null && handTargets(g).has(i)) {
+      buyMenu = null;
+      autoPicked = false;
+      dispatch({ t: 'place', to: i });
+    } else closeBuyMenuByUser();
+    return;
+  }
 
   // Holding a bought unit or building: place it on a marked tile; a tap outside
   // its territory (water, enemy land, another territory) cancels the purchase.
@@ -487,6 +526,7 @@ function undo() {
   if (!history.length) return;
   game = history.pop()!;
   selectedUnit = null;
+  autoPicked = false;
   save();
   render();
 }
@@ -802,7 +842,7 @@ function showRules(back: () => void) {
         <li>Win by owning the whole island.</li>
         <li>Connected tiles of your colour form a <b>territory</b>. Territories of 2+ tiles have a <b>capital</b> 🏠 that holds the money.</li>
         <li>Each turn a territory earns <b>+1 per tile</b> (trees earn nothing) and pays <b>wages</b> for its units. If it can't pay, all its units die.</li>
-        <li>Tap a territory, then <b>Units</b> or <b>Buildings</b> to open a menu, pick what to buy and tap a tile to place it. Tap a tile outside the territory to put it back.</li>
+        <li>Tap a territory, then <b>Units</b> or <b>Buildings</b> to open a menu. A peasant (or a hut) is picked right away: tap a marked tile to place it, or choose something else from the menu. Closing the menu, or tapping a tile outside the territory, puts it back.</li>
         <li>A <b>hut</b> gives +${HUT_INCOME} income per round but no defence. Huts must be built next to your capital or another hut. The first hut in a territory costs ${HUT_BASE_COST}, each one already there adds ${HUT_COST_STEP}.</li>
         <li>Drop units onto each other to <b>merge</b> them into stronger ones.</li>
         <li>Tap a unit, then a tile with a <b>red dot</b> to attack. A tile is defended by the strongest unit, tower, castle or capital on it or next to it (same territory). You need to be <b>stronger</b> to take it.</li>
