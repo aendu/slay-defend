@@ -230,18 +230,25 @@ export function handTargets(s: GameState): Map<number, TargetKind> {
   const terr = territoryOf(s, h.cap);
   if (h.kind === 'unit') return unitTargets(s, terr, null, h.strength, h.special);
   const out = new Map<number, TargetKind>();
-  const spots = h.kind === 'hut' ? hutSpots(s, h.cap) : terr.filter((i) => !s.tiles[i].unit && s.tiles[i].feature === null);
+  const kind = h.kind;
+  const spots = kind === 'hut' ? hutSpots(s, h.cap) : terr.filter((i) => canBuildOn(s.tiles[i], kind));
   for (const i of spots) out.set(i, 'build');
   return out;
 }
 
-/** Empty tiles in the territory of `cap` that touch its capital or one of its huts. */
+/** Whether building `kind` may go on tile t: an empty tile or a grave; a castle may also replace a tower. */
+export function canBuildOn(t: Tile, kind: Building): boolean {
+  if (t.unit) return false;
+  return t.feature === null || t.feature === 'grave' || (kind === 'castle' && t.feature === 'tower');
+}
+
+/** Tiles in the territory of `cap` a hut may go on (empty or a grave) that touch its capital or one of its huts. */
 export function hutSpots(s: GameState, cap: number): number[] {
   const terr = territoryOf(s, cap);
   const owner = s.tiles[cap].owner;
   return terr.filter((i) => {
     const t = s.tiles[i];
-    if (t.unit || t.feature !== null) return false;
+    if (!canBuildOn(t, 'hut')) return false;
     return nb(s, i).some((n) => s.tiles[n].owner === owner && (s.tiles[n].feature === 'capital' || s.tiles[n].feature === 'hut'));
   });
 }

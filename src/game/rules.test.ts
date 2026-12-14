@@ -228,6 +228,26 @@ describe('huts', () => {
 });
 
 describe('towers and castles', () => {
+  it('buildings go on graves; a castle may replace a tower, a tower may not', () => {
+    let s = board(['0000', '1111']);
+    s.tiles[0].feature = 'capital';
+    s.tiles[0].money = 100;
+    s.tiles[1].feature = 'grave';
+    s.tiles[2].feature = 'tower';
+    s.tiles[3].feature = 'pine';
+    for (const kind of ['hut', 'tower', 'castle'] as const) {
+      const held = apply(s, { t: 'build', cap: 0, kind });
+      expect(handTargets(held).has(1)).toBe(true); // grave
+      expect(handTargets(held).has(2)).toBe(kind === 'castle'); // tower
+      expect(handTargets(held).has(3)).toBe(false); // tree
+    }
+    s = apply(apply(s, { t: 'build', cap: 0, kind: 'castle' }), { t: 'place', to: 2 });
+    expect(s.tiles[2].feature).toBe('castle');
+    expect(s.tiles[0].money).toBe(100 - 32);
+    s = apply(apply(s, { t: 'build', cap: 0, kind: 'hut' }), { t: 'place', to: 1 });
+    expect(s.tiles[1].feature).toBe('hut');
+  });
+
   it('tower defends at 2, castle at 3 and costs 32', () => {
     let s = board(['0000', '1111']);
     s.tiles[0].feature = 'capital';

@@ -181,10 +181,12 @@ export function nextAction(s: GameState): Action {
       const enemyNear = (i: number) => nb(s, i).some((n) => s.tiles[n].land && s.tiles[n].owner !== p);
       // Towers and castles go to the front line (on a fort if there is one), huts as far
       // from it as possible (on a field if there is one).
-      const spots = [...targets.keys()].filter((i) => enemyNear(i) === (s.hand!.kind !== 'hut'));
+      // Building a castle over one of its own towers only when there is no other spot.
+      const all = [...targets.keys()].sort((a, b) => +(s.tiles[a].feature === 'tower') - +(s.tiles[b].feature === 'tower'));
+      const spots = all.filter((i) => enemyNear(i) === (s.hand!.kind !== 'hut'));
       const ground = s.hand.kind === 'hut' ? 'field' : 'fort';
       const to = spots.find((i) => s.tiles[i].terrain === ground) ?? spots[0]
-        ?? [...targets.keys()].find((i) => s.tiles[i].terrain === ground) ?? [...targets.keys()][0];
+        ?? all.find((i) => s.tiles[i].terrain === ground) ?? all[0];
       return to !== undefined ? { t: 'place', to } : { t: 'cancelHand' };
     }
     const terrList = territoryOf(s, s.hand.cap);
