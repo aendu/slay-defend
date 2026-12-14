@@ -641,6 +641,7 @@ function showSetup() {
   showFullScreen(`
     <div class="start">
       <header class="start-hero">
+        <button id="start-menu" class="icon-btn start-menu-btn" aria-label="Menu">☰</button>
         <button id="app-icon" class="app-icon-btn" aria-label="About">${appIconSvg()}</button>
         <h1>Project Slay + Defend</h1>
         <div class="sub">Conquer the island, hex by hex.</div>
@@ -651,13 +652,12 @@ function showSetup() {
         <div class="start-actions">
           <button id="game-settings">Game settings</button>
           <div class="hint center">${optionsSummary()}</div>
-          <button id="visuals">Visuals</button>
           <button id="start" class="primary">Start game</button>
         </div>
       </section>
     </div>`);
   $('app-icon').onclick = () => showAbout(showSetup);
-  $('visuals').onclick = () => showVisuals(showSetup);
+  $('start-menu').onclick = showStartMenu;
   $('game-settings').onclick = showGameSettings;
   overlay.querySelectorAll<HTMLButtonElement>('[data-seat]').forEach((b) => (b.onclick = () => {
     const p = +b.dataset.seat!;
@@ -1050,6 +1050,22 @@ function showGameOver() {
       <div class="stack"><button id="again" class="primary">New game</button></div>
     </div>`);
   $('again').onclick = showSetup;
+}
+
+/** The ☰ menu on the start screen. */
+function showStartMenu() {
+  showOverlay(`
+    <h2>Menu</h2>
+    <div class="stack">
+      <button id="sm-rules">How to play</button>
+      <button id="sm-visuals">Visuals</button>
+      <button id="sm-about">About</button>
+      <button id="sm-close" class="primary">Close</button>
+    </div>`);
+  $('sm-rules').onclick = () => showHowTo(showSetup);
+  $('sm-visuals').onclick = () => showVisuals(showSetup);
+  $('sm-about').onclick = () => showAbout(showSetup);
+  $('sm-close').onclick = showSetup;
 }
 
 function showMenu() {
