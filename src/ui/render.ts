@@ -201,8 +201,9 @@ export function terrainIconSvg(kind: Terrain): string {
   return `<svg class="icon" viewBox="-21 -21 42 42" aria-hidden="true"><path d="${HEX_PATH}" fill="${UNCLAIMED}" stroke="#0d2a3d" stroke-width="1.6"/>${TERRAIN[kind]}</svg>`;
 }
 
-export function iconSvg(kind: 'unit' | 'tower' | 'castle' | 'hut', strength = 1, special?: Special): string {
-  const body = kind === 'unit' ? unitGlyph(strength, special) : kind === 'tower' ? TOWER : kind === 'castle' ? CASTLE : HUT;
+export function iconSvg(kind: 'unit' | 'tower' | 'castle' | 'hut' | 'capital', strength = 1, special?: Special): string {
+  const body = kind === 'unit' ? unitGlyph(strength, special)
+    : kind === 'tower' ? TOWER : kind === 'castle' ? CASTLE : kind === 'capital' ? CAPITAL : HUT;
   return `<svg class="icon" viewBox="-14 -14.5 28 28" aria-hidden="true">${body}</svg>`;
 }
 

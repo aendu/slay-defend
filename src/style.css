@@ -221,7 +221,7 @@ button.buy .caret { font-size: 12px; opacity: .6; margin-left: -2px; }
 .rules li { margin: 4px 0; line-height: 1.35; }
 .rules table { border-collapse: collapse; margin: 6px 0; }
 .rules td, .rules th { padding: 2px 8px; text-align: left; border-bottom: 1px solid #ddd; }
-.rules td .icon { width: 26px; height: 26px; vertical-align: middle; margin-right: 4px; }
+.rules .icon { width: 26px; height: 26px; vertical-align: middle; margin-right: 4px; }
 .big-swatch { width: 64px; height: 64px; border-radius: 50%; margin: 8px auto 12px; border: 3px solid var(--ink); }
 .center { text-align: center; }
 
@@ -382,6 +382,19 @@ button.buy .cost { font-size: 17px; font-weight: 700; font-variant-numeric: tabu
 .page-head .close-x { font-size: 22px; color: var(--ink); background: none; }
 .page-body { padding: 8px 18px calc(24px + var(--safe-b)); max-width: 640px; margin: 0 auto; }
 .page-body ul { padding-left: 20px; }
+.page-head .back-btn { font-size: 34px; line-height: 1; color: var(--ink); margin-left: -10px; }
+.page-head .back-btn + h2 { flex: 1; }
+
+/* How to play: the tutorial videos */
+.tutorial { list-style: none; padding: 0; margin: 0; }
+.tutorial li { margin: 0 0 22px; }
+.tutorial h3 { margin: 0 0 2px; font-size: 17px; }
+.tutorial .hint { margin: 0 0 8px; }
+.tutorial .video { position: relative; aspect-ratio: 4 / 5; max-width: 420px; border-radius: 14px; overflow: hidden; background: var(--sea); }
+.tutorial video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.tutorial .offline { position: absolute; inset: 0; margin: 0; display: flex; align-items: center; justify-content: center; padding: 20px; text-align: center; color: #fff; }
+.tutorial .offline[hidden] { display: none; }
+.howto .wide { width: 100%; margin: 4px 0 8px; }
 
 @media (max-width: 359px) {
   .seg button { font-size: 13px; }

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Record tutorial videos</title>
+  <style>
+    body { margin: 0; background: #222; color: #eee; font: 14px system-ui, sans-serif; display: flex; gap: 16px; padding: 12px; }
+    canvas { width: 360px; height: 450px; background: #000; }
+    .ctl { display: flex; flex-direction: column; gap: 6px; }
+    button { font: inherit; padding: 6px 10px; }
+  </style>
+</head>
+<body>
+  <canvas id="c" width="720" height="900"></canvas>
+  <div class="ctl">
+    <div id="buttons"></div>
+    <div id="status">Ready</div>
+  </div>
+  <script type="module" src="./record.ts"></script>
+</body>
+</html>

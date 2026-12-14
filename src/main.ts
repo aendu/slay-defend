@@ -620,6 +620,7 @@ function showFullScreen(html: string) {
   overlay.classList.add('full');
   overlay.innerHTML = html;
   overlay.hidden = false;
+  overlay.scrollTop = 0;
 }
 const hideOverlay = () => (overlay.hidden = true);
 
@@ -799,7 +800,7 @@ function showAbout(back: () => void) {
       <h2>Project Slay + Defend</h2>
       <div class="version">Version ${__APP_VERSION__}</div>
       <p>A small strategy game for your phone: grow your territory, pay your army and take the whole island.</p>
-      <a href="#" id="about-rules" class="link">Read the rules</a>
+      <a href="#" id="about-rules" class="link">How to play</a>
       <div id="install-help" class="hint" hidden></div>
       <div class="stack">
         <button id="install" class="primary" ${installed ? 'disabled' : ''}>${installed ? 'Installed on this device' : 'Install as app'}</button>
@@ -809,7 +810,7 @@ function showAbout(back: () => void) {
     </div>`);
   $('about-rules').onclick = (e) => {
     e.preventDefault();
-    showRules(() => showAbout(back));
+    showHowTo(() => showAbout(back));
   };
   $('about-close').onclick = back;
   $('install').onclick = async () => {
@@ -830,12 +831,58 @@ function showAbout(back: () => void) {
   };
 }
 
-function showRules(back: () => void) {
+/** The tutorial videos in public/tutorial/, recorded with tutorial/record.html. */
+const TUTORIAL = [
+  { file: '1-goal', title: 'The goal', text: 'Clans, territories, capitals and coins.' },
+  { file: '2-buy', title: 'Buy units and buildings', text: 'Peasants, huts and towers from the Units and Buildings menus.' },
+  { file: '3-move', title: 'Move, merge, clear trees', text: 'Walk through your land, merge units and chop trees.' },
+  { file: '4-attack', title: 'Attack and defend', text: 'Red dots, defence and why you must be stronger.' },
+  { file: '5-turns', title: 'Turns, wages and trees', text: 'Income, wages, graves and growing trees.' },
+];
+
+/** How to play: five short videos, and a link to the detailed rules. */
+function showHowTo(back: () => void) {
   showFullScreen(`
     <div class="page">
     <header class="page-head">
       <h2>How to play</h2>
       <button id="back" class="icon-btn close-x" aria-label="Close">✕</button>
+    </header>
+    <div class="page-body howto">
+      <p>Five short videos show everything you need for your first game.</p>
+      <ol class="tutorial">
+        ${TUTORIAL.map((v, k) => `
+        <li>
+          <h3>${k + 1}. ${v.title}</h3>
+          <p class="hint">${v.text}</p>
+          <div class="video">
+            <video src="./tutorial/${v.file}.mp4" poster="./tutorial/${v.file}.jpg" controls playsinline preload="none"></video>
+            <p class="offline" hidden>The videos need an internet connection.</p>
+          </div>
+        </li>`).join('')}
+      </ol>
+      <button id="detailed-rules" class="wide">Detailed rules ›</button>
+    </div>
+    </div>`);
+  const videos = [...document.querySelectorAll<HTMLVideoElement>('.tutorial video')];
+  for (const v of videos) {
+    // Only one video plays at a time.
+    v.addEventListener('play', () => videos.forEach((o) => o !== v && o.pause()));
+    v.addEventListener('error', () => {
+      v.hidden = true;
+      (v.nextElementSibling as HTMLElement).hidden = false;
+    });
+  }
+  $('back').onclick = back;
+  $('detailed-rules').onclick = () => showRules(() => showHowTo(back));
+}
+
+function showRules(back: () => void) {
+  showFullScreen(`
+    <div class="page">
+    <header class="page-head">
+      <button id="back" class="icon-btn back-btn" aria-label="Back to How to play">‹</button>
+      <h2>Detailed rules</h2>
     </header>
     <div class="rules page-body">
       <ul>
@@ -876,7 +923,7 @@ function showRules(back: () => void) {
         <tr><td>${iconSvg('tower')} Tower (${TOWER_COST})</td><td>${TOWER_DEFENCE}</td><td>0</td></tr>
         <tr><td>${iconSvg('castle')} Castle (${CASTLE_COST})</td><td>${CASTLE_DEFENCE}</td><td>0</td></tr>
         <tr><td>${iconSvg('hut')} Hut (${HUT_BASE_COST}+)</td><td>0</td><td>+${HUT_INCOME}</td></tr>
-        <tr><td>Capital</td><td>1</td><td>—</td></tr>
+        <tr><td>${iconSvg('capital')} Capital</td><td>1</td><td>—</td></tr>
       </table>
     </div>
     </div>`);
@@ -1021,7 +1068,7 @@ function showMenu() {
       <button id="m-new">Quit to main menu</button>
     </div>`);
   $('resume').onclick = hideOverlay;
-  $('m-rules').onclick = () => showRules(showMenu);
+  $('m-rules').onclick = () => showHowTo(showMenu);
   $('m-settings').onclick = () => showSettings(showMenu);
   $('m-fit').onclick = () => {
     hideOverlay();
