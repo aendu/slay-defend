@@ -8,7 +8,7 @@ import {
   Action, AiLevel, Building, CASTLE_COST, CASTLE_DEFENCE, GameState, HUT_BASE_COST, HUT_COST_STEP, HUT_INCOME, MOVE_RANGE, UNIT_RANGE, PEASANT_COST, TargetKind, TOWER_COST, TOWER_DEFENCE, TREE_BONUS,
   FIELD_HUT_INCOME, FIELD_INCOME, FORT_BONUS, MINE_INCOME, Ruleset, RULESET_NAMES, Special, Terrain, TERRAIN_NAMES, SPECIAL_ORDER, SPECIALS, UNIT_NAMES, UPGRADE_MARKUP, UPGRADES, WAGES,
 } from './game/types';
-import { appIconSvg, iconSvg, renderBoard, S, terrainIconSvg } from './ui/render';
+import { appIconSvg, iconSvg, meterGlyph, renderBoard, S, TERRAIN_KINDS, terrainIconSvg } from './ui/render';
 import { defaultTribes, loadSettings, saveSettings, Settings } from './ui/settings';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -657,7 +657,7 @@ function showSetup() {
     <div class="seat">
       <span class="swatch" style="background:${settings.tribes[p].color}"></span>
       <span class="name">${esc(settings.tribes[p].name)}</span>
-      <button data-seat="${p}" class="${k === 'human' || k === 'off' ? k : `ai ${k}`}">${SEAT_LABEL[k]}</button>
+      <button data-seat="${p}" class="${k === 'human' || k === 'off' ? k : `ai ${k}`}" aria-haspopup="menu">${SEAT_LABEL[k]}<span class="caret">▾</span></button>
     </div>`).join('');
   showFullScreen(`
     <div class="start">
@@ -668,24 +668,27 @@ function showSetup() {
         <div class="sub">Conquer the island, hex by hex.</div>
       </header>
       <section class="start-sheet">
-        <div class="label">Players <span class="hint">— tap to switch Human / AI level</span></div>
+        <div class="label">Players</div>
         <div class="seats">${seats}</div>
         <div class="start-actions">
-          <button id="game-settings">Game settings</button>
-          <div class="hint center">${optionsSummary()}</div>
+          <div class="opts-head">
+            <span class="label">Game settings</span>
+            <button id="opts-reset" class="opts-reset">Reset</button>
+          </div>
+          <div id="opts-summary" class="opts">${optionsSummary()}</div>
           <button id="start" class="primary">Start game</button>
         </div>
       </section>
     </div>`);
   $('app-icon').onclick = () => showAbout(showSetup);
   $('start-menu').onclick = showStartMenu;
-  $('game-settings').onclick = showGameSettings;
-  overlay.querySelectorAll<HTMLButtonElement>('[data-seat]').forEach((b) => (b.onclick = () => {
-    const p = +b.dataset.seat!;
-    const order: SeatKind[] = p < 2 ? ['human', 'easy', 'normal', 'hard', 'veryhard'] : ['human', 'easy', 'normal', 'hard', 'veryhard', 'off'];
-    setup.seats[p] = order[(order.indexOf(setup.seats[p]) + 1) % order.length];
+  $('opts-reset').onclick = () => {
+    settings.game = { ...DEFAULT_OPTIONS };
+    saveSettings(settings);
     showSetup();
-  }));
+  };
+  wireOptions();
+  overlay.querySelectorAll<HTMLButtonElement>('[data-seat]').forEach((b) => (b.onclick = () => showSeatPicker(b, +b.dataset.seat!)));
   $('start').onclick = () => {
     const seats = setup.seats
       .map((k, tribe) => ({ k, tribe }))
@@ -720,72 +723,137 @@ function sliderDefs(o: GameOptions): Record<SliderKey, { label: string; max: num
 
 const showValue = (v: OrRandom, fmt: (v: number) => string) => (v === 'random' ? 'Random' : fmt(v));
 
-/** One-line summary of the game options, shown under the Game settings button. */
+/** How many of `n` marks to light for value v of max: none only at 0, all only at max. */
+const marks = (v: number, max: number, n = 5) => (v <= 0 ? 0 : Math.max(1, Math.min(n, Math.round((v / max) * n))));
+
+/**
+ * The game options as a small picture grid under Game settings on the start screen:
+ * trees, coins and hexes lit to show each amount, with the exact value in small print.
+ */
 function optionsSummary(): string {
   const o = settings.game;
-  const d = sliderDefs(o);
-  const part = (k: SliderKey, what: string) => `${showValue(o[k], d[k].fmt).toLowerCase()}${what}`;
-  return `${RULESET_NAMES[o.rules]} rules · ${o.size === 'random' ? 'Random' : cap1(o.size)} map · ${part('trees', ' trees')} · ${part('startMoney', '')} · ` +
-    `${part('regions', o.regions === 'random' ? ' regions' : '')} · ${part('neutral', ' unclaimed')} · ${part('specialTiles', ' special tiles')}`;
+  const dice = '<span class="dice">🎲</span>';
+  const row = (lit: number, n: number, glyph: (on: boolean, k: number) => string) =>
+    Array.from({ length: n }, (_, k) => glyph(k < lit, k)).join('');
+  const color = (k: number) => settings.tribes[k % settings.tribes.length].color;
+  const cell = (key: OptKey, label: string, pic: string, value: string) =>
+    `<button data-opt="${key}" aria-haspopup="dialog" aria-label="${label}: ${value}"><span class="k">${label}</span><span class="v">${pic}<small>${value}</small></span></button>`;
+  const rnd = (key: OptKey, label: string) => cell(key, label, dice, 'Random');
+  const sizes = ['small', 'medium', 'large', 'huge'];
+  const cells = [
+    cell('rules', 'Rules', o.rules === 'classic' ? iconSvg('unit', 1) : iconSvg('unit', 1) + iconSvg('unit', 1, 'scout'), RULESET_NAMES[o.rules]),
+    o.size === 'random' ? rnd('size', 'Map')
+      : cell('size', 'Map', row(sizes.indexOf(o.size) + 1, 4, (on) => meterGlyph('hex', on, '#cfe3a3')), cap1(o.size)),
+    o.trees === 'random' ? rnd('trees', 'Trees') : cell('trees', 'Trees', row(marks(o.trees, 0.8), 5, (on) => meterGlyph('tree', on)), pct(o.trees)),
+    o.startMoney === 'random' ? rnd('startMoney', 'Start money')
+      : cell('startMoney', 'Start money', row(marks(o.startMoney, 30), 5, (on) => meterGlyph('coin', on)), `${o.startMoney}`),
+    o.regions === 'random' ? rnd('regions', 'Regions per tribe')
+      : o.regions === 0 ? cell('regions', 'Regions per tribe', row(0, 3, (on) => meterGlyph('hex', on)), 'Scattered')
+      : cell('regions', 'Regions per tribe', row(o.regions, o.regions, () => meterGlyph('hex', true, color(0))), `${o.regions}`),
+    o.neutral === 'random' ? rnd('neutral', 'Unclaimed land')
+      : cell('neutral', 'Unclaimed land', row(5 - marks(o.neutral, 0.75, 4), 5, (on, k) => meterGlyph('hex', true, on ? color(k) : '#b9b4a6')), pct(o.neutral)),
+    o.specialTiles === 'random' ? rnd('specialTiles', 'Special tiles')
+      : cell('specialTiles', 'Special tiles', TERRAIN_KINDS.map((t, k) => `<span class="${k < +o.specialTiles ? '' : 'off'}">${terrainIconSvg(t)}</span>`).join(''), TILE_AMOUNTS[+o.specialTiles].name),
+  ];
+  return cells.join('');
 }
 
-function showGameSettings() {
+type OptKey = 'rules' | 'size' | SliderKey;
+
+/**
+ * A small popup next to `anchor` (below it, or above when there is no room), closed by a
+ * tap outside it. Returns the popup element.
+ */
+function popover(anchor: HTMLElement, html: string, cls: string): HTMLElement {
+  overlay.querySelector('.popover-backdrop')?.remove();
+  const back = document.createElement('div');
+  back.className = 'popover-backdrop';
+  back.innerHTML = `<div class="${cls}">${html}</div>`;
+  overlay.append(back);
+  const pop = back.firstElementChild as HTMLElement;
+  const r = anchor.getBoundingClientRect();
+  const h = pop.offsetHeight;
+  const w = pop.offsetWidth;
+  const top = r.bottom + 4 + h > innerHeight - 8 ? r.top - 4 - h : r.bottom + 4;
+  pop.style.top = `${Math.max(8, top)}px`;
+  pop.style.left = `${Math.min(innerWidth - 8 - w, Math.max(8, cls === 'seat-picker' ? r.right - w : r.left + r.width / 2 - w / 2))}px`;
+  back.onclick = (e) => { if (e.target === back) back.remove(); };
+  return pop;
+}
+
+/** Each cell of the settings grid opens a popup to change that one setting. */
+function wireOptions() {
+  overlay.querySelectorAll<HTMLButtonElement>('[data-opt]').forEach((b) => (b.onclick = () => showOptionPicker(b, b.dataset.opt as OptKey)));
+}
+
+/** Redraws the settings grid after a change made in a popup that stays open. */
+function refreshOptions() {
+  const grid = document.getElementById('opts-summary');
+  if (!grid) return;
+  grid.innerHTML = optionsSummary();
+  wireOptions();
+}
+
+const RULES_INFO: Record<Ruleset, string> = {
+  classic: 'The original game: peasant to knight, every unit moves 4 tiles.',
+  multi: 'Adds scouts, raiders, guards, archers and catapults, and upgrades. Peasants and militia move only 3 tiles, trees spread a bit slower.',
+};
+
+/** The popup for one setting: buttons for rules and map size, a slider for the rest. */
+function showOptionPicker(anchor: HTMLElement, key: OptKey) {
   const o = settings.game;
-  const defs = sliderDefs(o);
-  const sizes = (['small', 'medium', 'large', 'huge', 'random'] as GameOptions['size'][])
-    .map((z) => z === 'random'
-      ? `<button data-size="random" class="dice ${o.size === z ? 'on' : ''}" aria-label="Random">🎲</button>`
-      : `<button data-size="${z}" class="${o.size === z ? 'on' : ''}">${cap1(z)}</button>`).join('');
-  const sliders = (Object.keys(defs) as SliderKey[]).map((k) => {
-    const d = defs[k];
-    const v = o[k];
-    const pos = v === 'random' ? d.max + d.step : Math.round(v * d.scale);
-    return `<label class="slider"><span>${d.label}</span><b id="v-${k}">${showValue(v, d.fmt)}</b>
-      <input type="range" data-slider="${k}" min="0" max="${d.max + d.step}" step="${d.step}" value="${pos}"></label>`;
-  }).join('');
-  const rules = (['classic', 'multi'] as Ruleset[])
-    .map((r) => `<button data-rules="${r}" class="${o.rules === r ? 'on' : ''}">${RULESET_NAMES[r]}</button>`).join('');
-  showOverlay(`
-    <h2>Game settings</h2>
-    <div class="label">Rules</div>
-    <div class="seg">${rules}</div>
-    <div class="hint">${o.rules === 'multi'
-      ? 'Adds scouts, raiders, guards, archers and catapults, and upgrades. Peasants and militia move only 3 tiles, trees spread a bit slower.'
-      : 'The original game: peasant to knight, every unit moves 4 tiles.'}</div>
-    <div class="label">Map size</div>
-    <div class="seg">${sizes}</div>
-    ${sliders}
-    <div class="hint">🎲 or far right on a slider = random, rolled when the game starts. Regions 0 = tiles scattered at random.</div>
-    <div class="stack">
-      <button id="gs-done" class="primary">Done</button>
-      <button id="gs-reset">Reset to defaults</button>
-    </div>`);
   const commit = () => saveSettings(settings);
-  overlay.querySelectorAll<HTMLInputElement>('[data-slider]').forEach((el) => (el.oninput = () => {
-    const k = el.dataset.slider as SliderKey;
-    const d = defs[k];
-    const v: OrRandom = +el.value > d.max ? 'random' : +el.value / d.scale;
-    o[k] = v;
-    $(`v-${k}`).textContent = showValue(v, d.fmt);
+  if (key === 'rules') {
+    const pop = popover(anchor, `<div class="pop-title">Rules</div>` + (['classic', 'multi'] as Ruleset[]).map((r) => `
+      <button data-v="${r}" class="choice ${o.rules === r ? 'on' : ''}"><b>${RULESET_NAMES[r]}</b><small>${RULES_INFO[r]}</small></button>`).join(''), 'opt-pop');
+    pop.querySelectorAll<HTMLButtonElement>('[data-v]').forEach((b) => (b.onclick = () => {
+      o.rules = b.dataset.v as Ruleset;
+      commit();
+      showSetup();
+    }));
+    return;
+  }
+  if (key === 'size') {
+    const sizes = (['small', 'medium', 'large', 'huge', 'random'] as GameOptions['size'][]).map((z) => z === 'random'
+      ? `<button data-v="random" class="dice ${o.size === z ? 'on' : ''}" aria-label="Random">🎲</button>`
+      : `<button data-v="${z}" class="${o.size === z ? 'on' : ''}">${cap1(z)}</button>`).join('');
+    const pop = popover(anchor, `<div class="pop-title">Map size</div><div class="seg">${sizes}</div>`, 'opt-pop');
+    pop.querySelectorAll<HTMLButtonElement>('[data-v]').forEach((b) => (b.onclick = () => {
+      o.size = b.dataset.v as GameOptions['size'];
+      if (o.regions !== 'random' && o.size !== 'random') o.regions = Math.min(o.regions, MAX_REGIONS[o.size]);
+      commit();
+      showSetup();
+    }));
+    return;
+  }
+  const d = sliderDefs(o)[key];
+  const v = o[key];
+  const pos = v === 'random' ? d.max + d.step : Math.round(v * d.scale);
+  const pop = popover(anchor, `
+    <label class="slider"><span>${d.label}</span><b class="pop-val">${showValue(v, d.fmt)}</b>
+      <input type="range" min="0" max="${d.max + d.step}" step="${d.step}" value="${pos}"></label>
+    <div class="hint">Far right = 🎲 random, rolled when the game starts.${key === 'regions' ? ' 0 = tiles scattered at random.' : ''}</div>`, 'opt-pop');
+  const input = pop.querySelector('input')!;
+  input.oninput = () => {
+    const nv: OrRandom = +input.value > d.max ? 'random' : +input.value / d.scale;
+    o[key] = nv;
+    pop.querySelector('.pop-val')!.textContent = showValue(nv, d.fmt);
     commit();
-  }));
-  overlay.querySelectorAll<HTMLButtonElement>('[data-rules]').forEach((b) => (b.onclick = () => {
-    o.rules = b.dataset.rules as Ruleset;
-    commit();
-    showGameSettings();
-  }));
-  overlay.querySelectorAll<HTMLButtonElement>('[data-size]').forEach((b) => (b.onclick = () => {
-    o.size = b.dataset.size as GameOptions['size'];
-    if (o.regions !== 'random' && o.size !== 'random') o.regions = Math.min(o.regions, MAX_REGIONS[o.size]);
-    commit();
-    showGameSettings();
-  }));
-  $('gs-reset').onclick = () => {
-    settings.game = { ...DEFAULT_OPTIONS };
-    commit();
-    showGameSettings();
+    refreshOptions();
   };
-  $('gs-done').onclick = showSetup;
+}
+
+/** A small menu next to a seat's button to pick Human, an AI level or Off in one tap. */
+function showSeatPicker(btn: HTMLElement, p: number) {
+  const order: SeatKind[] = p < 2 ? ['human', 'easy', 'normal', 'hard', 'veryhard'] : ['human', 'easy', 'normal', 'hard', 'veryhard', 'off'];
+  const menu = popover(btn, order.map((k) => `
+    <button role="menuitemradio" aria-checked="${setup.seats[p] === k}" data-k="${k}" class="${k === 'human' || k === 'off' ? k : `ai ${k}`} ${setup.seats[p] === k ? 'current' : ''}">${SEAT_LABEL[k]}</button>`).join(''), 'seat-picker');
+  menu.setAttribute('role', 'menu');
+  menu.querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.onclick = () => {
+    setup.seats[p] = b.dataset.k as SeatKind;
+    showSetup();
+  }));
+  menu.querySelector<HTMLButtonElement>('.current')?.focus();
 }
 
 // ------------------------------------------------------------------ about + install
@@ -940,14 +1008,14 @@ function showRules(back: () => void) {
         <li>Long-press any tile to see what it is and its defence. Pinch to zoom, drag to pan.</li>
       </ul>
       <h3>Special tiles</h3>
-      <p class="hint">How many there are is set under Game settings: none, few, some, a lot or random.</p>
+      <p class="hint">How many there are is set under Game settings on the start screen (tap Special tiles): none, few, some, a lot or random.</p>
       <ul>
         <li>${terrainIconSvg('fort')} A <b>fort</b> gives +${FORT_BONUS} defence to the unit or building on it (that also protects the tiles next to it).</li>
         <li>${terrainIconSvg('field')} A <b>field</b> earns +${FIELD_INCOME} income, and +${FIELD_HUT_INCOME} more with a hut on it. Under a tree it earns nothing.</li>
         <li>${terrainIconSvg('mine')} A <b>gold mine</b> earns +${MINE_INCOME} income while one of your units stands on it at the start of your turn.</li>
       </ul>
       <h3>Multi unit rules</h3>
-      <p class="hint">Choose them under Game settings before starting a game.</p>
+      <p class="hint">Turn them on under Game settings on the start screen (tap Rules) before starting a game.</p>
       <ul>
         <li><b>Special units</b> are in the lower part of the Units menu. They never merge. A <b>scout</b> moves ${SPECIALS.scout.range} tiles. A <b>raider</b> also moves ${SPECIALS.raider.range} tiles and attacks at ${SPECIALS.raider.attack}, but defends only at ${SPECIALS.raider.defence}. A <b>guard</b> defends at ${SPECIALS.guard.defence} but can't attack and moves only ${SPECIALS.guard.range} tiles.</li>
         <li><b>Archers</b> and <b>catapults</b> shoot instead of attacking: an archer hits a unit or building up to ${SPECIALS.archer.shot} tiles away with strength ${SPECIALS.archer.attack}, a catapult up to ${SPECIALS.catapult.shot} tiles away with strength ${SPECIALS.catapult.attack}, over land and water. What is hit is destroyed (a unit leaves a grave), but the tile stays the enemy's. Shooting is the unit's move. Both defend at 0.</li>
