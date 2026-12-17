@@ -284,7 +284,7 @@ describe('map generation options', () => {
   const landOf = (s: GameState) => s.tiles.filter((t) => t.land);
 
   it('leaves the requested share of land unclaimed', () => {
-    const s = newGame(seats, { neutral: 0.5, regions: 0 }, 3);
+    const s = newGame(seats, { neutral: 0.5, regions: 1 }, 3);
     const land = landOf(s);
     const free = land.filter((t) => t.owner < 0).length / land.length;
     expect(free).toBeGreaterThan(0.45);
@@ -342,10 +342,20 @@ describe('map generation options', () => {
     }
   });
 
+  it('every starting region is big enough for a capital, even with lots of unclaimed land', () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      const s = newGame(Array.from({ length: 6 }, () => ({ human: false })), { size: seed % 2 ? 'small' : 'random' }, seed);
+      for (const t of allTerritories(s)) if (t.owner >= 0) {
+        expect(t.tiles.length).toBeGreaterThanOrEqual(2);
+        expect(t.cap).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+
   it('tree density 0 and 80%', () => {
     const none = newGame(seats, { trees: 0 }, 2);
     expect(landOf(none).some((t) => t.feature === 'pine' || t.feature === 'palm')).toBe(false);
-    const lots = newGame(seats, { trees: 0.8, regions: 0, neutral: 0 }, 2);
+    const lots = newGame(seats, { trees: 0.8, regions: 1, neutral: 0 }, 2);
     const treeShare = landOf(lots).filter((t) => t.feature === 'pine' || t.feature === 'palm').length / landOf(lots).length;
     expect(treeShare).toBeGreaterThan(0.6);
   });

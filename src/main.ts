@@ -703,7 +703,7 @@ function showSetup() {
 
 const cap1 = (t: string) => t[0].toUpperCase() + t.slice(1);
 const pct = (x: number) => `${Math.round(x * 100)}%`;
-const regionsLabel = (r: number) => (r === 0 ? 'Scattered' : `${r} region${r === 1 ? '' : 's'} per tribe`);
+const regionsLabel = (r: number) => `${r} region${r === 1 ? '' : 's'} per tribe`;
 
 type SliderKey = 'trees' | 'startMoney' | 'regions' | 'neutral' | 'specialTiles';
 
@@ -711,13 +711,13 @@ type SliderKey = 'trees' | 'startMoney' | 'regions' | 'neutral' | 'specialTiles'
  * Game-settings sliders. Positions 0..max (in `step`s) are numbers; one extra
  * step past `max` means "random", rolled when the game starts.
  */
-function sliderDefs(o: GameOptions): Record<SliderKey, { label: string; max: number; step: number; scale: number; fmt: (v: number) => string }> {
+function sliderDefs(o: GameOptions): Record<SliderKey, { label: string; min: number; max: number; step: number; scale: number; fmt: (v: number) => string }> {
   return {
-    trees: { label: 'Tree density', max: 80, step: 5, scale: 100, fmt: pct },
-    startMoney: { label: 'Start money per region', max: 30, step: 1, scale: 1, fmt: (v) => `${v} coins` },
-    regions: { label: 'Starting regions', max: o.size === 'random' ? MAX_REGIONS_ANY : MAX_REGIONS[o.size], step: 1, scale: 1, fmt: regionsLabel },
-    neutral: { label: 'Unclaimed land', max: 75, step: 5, scale: 100, fmt: pct },
-    specialTiles: { label: 'Special tiles', max: TILE_AMOUNTS.length - 1, step: 1, scale: 1, fmt: (v) => TILE_AMOUNTS[v].name },
+    trees: { label: 'Tree density', min: 0, max: 80, step: 5, scale: 100, fmt: pct },
+    startMoney: { label: 'Start money per region', min: 0, max: 30, step: 1, scale: 1, fmt: (v) => `${v} coins` },
+    regions: { label: 'Starting regions', min: 1, max: o.size === 'random' ? MAX_REGIONS_ANY : MAX_REGIONS[o.size], step: 1, scale: 1, fmt: regionsLabel },
+    neutral: { label: 'Unclaimed land', min: 0, max: 75, step: 5, scale: 100, fmt: pct },
+    specialTiles: { label: 'Special tiles', min: 0, max: TILE_AMOUNTS.length - 1, step: 1, scale: 1, fmt: (v) => TILE_AMOUNTS[v].name },
   };
 }
 
@@ -748,7 +748,6 @@ function optionsSummary(): string {
     o.startMoney === 'random' ? rnd('startMoney', 'Start money')
       : cell('startMoney', 'Start money', row(marks(o.startMoney, 30), 5, (on) => meterGlyph('coin', on)), `${o.startMoney}`),
     o.regions === 'random' ? rnd('regions', 'Regions per tribe')
-      : o.regions === 0 ? cell('regions', 'Regions per tribe', row(0, 3, (on) => meterGlyph('hex', on)), 'Scattered')
       : cell('regions', 'Regions per tribe', row(o.regions, o.regions, () => meterGlyph('hex', true, color(0))), `${o.regions}`),
     o.neutral === 'random' ? rnd('neutral', 'Unclaimed land')
       : cell('neutral', 'Unclaimed land', row(5 - marks(o.neutral, 0.75, 4), 5, (on, k) => meterGlyph('hex', true, on ? color(k) : '#b9b4a6')), pct(o.neutral)),
@@ -831,8 +830,8 @@ function showOptionPicker(anchor: HTMLElement, key: OptKey) {
   const pos = v === 'random' ? d.max + d.step : Math.round(v * d.scale);
   const pop = popover(anchor, `
     <label class="slider"><span>${d.label}</span><b class="pop-val">${showValue(v, d.fmt)}</b>
-      <input type="range" min="0" max="${d.max + d.step}" step="${d.step}" value="${pos}"></label>
-    <div class="hint">Far right = 🎲 random, rolled when the game starts.${key === 'regions' ? ' 0 = tiles scattered at random.' : ''}</div>`, 'opt-pop');
+      <input type="range" min="${d.min}" max="${d.max + d.step}" step="${d.step}" value="${pos}"></label>
+    <div class="hint">Far right = 🎲 random, rolled when the game starts.</div>`, 'opt-pop');
   const input = pop.querySelector('input')!;
   input.oninput = () => {
     const nv: OrRandom = +input.value > d.max ? 'random' : +input.value / d.scale;
