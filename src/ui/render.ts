@@ -298,3 +298,23 @@ export function renderBoard(s: GameState, v: View): string {
   }
   return parts.join('');
 }
+
+const COIN = (on: boolean) => on
+  ? `<circle r="8" fill="#f2c94c" stroke="${INK}" stroke-width="1.6"/><circle r="4.6" fill="none" stroke="#b8891f" stroke-width="1.4"/>`
+  : `<circle r="8" fill="none" stroke="#a9a290" stroke-width="1.6"/>`;
+const PINE_OFF = '<path d="M0,-11 L8,4 H-8 Z M0,-4 L10,10 H-10 Z" fill="none" stroke="#a9a290" stroke-width="1.5" stroke-linejoin="round"/>';
+
+/**
+ * A small glyph for the settings summary on the start screen: a tree, a coin or a hex,
+ * drawn in colour when `on` and as a faint outline when not. `fill` colours a hex.
+ */
+export function meterGlyph(kind: 'tree' | 'coin' | 'hex', on: boolean, fill = UNCLAIMED): string {
+  const body = kind === 'tree' ? (on ? PINE : PINE_OFF)
+    : kind === 'coin' ? COIN(on)
+    : `<path d="${HEX_PATH}" fill="${on ? fill : 'none'}" stroke="${on ? '#0d2a3d' : '#a9a290'}" stroke-width="${on ? 2 : 2.4}" stroke-dasharray="${on ? '' : '4 3'}"/>`;
+  const box = kind === 'hex' ? '-21 -21 42 42' : '-12 -12 24 24';
+  return `<svg class="glyph" viewBox="${box}" aria-hidden="true">${body}</svg>`;
+}
+
+/** The special ground types, in the order they are shown. */
+export const TERRAIN_KINDS: Terrain[] = ['field', 'fort', 'mine'];

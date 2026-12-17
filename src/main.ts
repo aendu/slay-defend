@@ -8,7 +8,7 @@ import {
   Action, AiLevel, Building, CASTLE_COST, CASTLE_DEFENCE, GameState, HUT_BASE_COST, HUT_COST_STEP, HUT_INCOME, MOVE_RANGE, UNIT_RANGE, PEASANT_COST, TargetKind, TOWER_COST, TOWER_DEFENCE, TREE_BONUS,
   FIELD_HUT_INCOME, FIELD_INCOME, FORT_BONUS, MINE_INCOME, Ruleset, RULESET_NAMES, Special, Terrain, TERRAIN_NAMES, SPECIAL_ORDER, SPECIALS, UNIT_NAMES, UPGRADE_MARKUP, UPGRADES, WAGES,
 } from './game/types';
-import { appIconSvg, iconSvg, renderBoard, S, terrainIconSvg } from './ui/render';
+import { appIconSvg, iconSvg, meterGlyph, renderBoard, S, TERRAIN_KINDS, terrainIconSvg } from './ui/render';
 import { defaultTribes, loadSettings, saveSettings, Settings } from './ui/settings';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -720,21 +720,39 @@ function sliderDefs(o: GameOptions): Record<SliderKey, { label: string; max: num
 
 const showValue = (v: OrRandom, fmt: (v: number) => string) => (v === 'random' ? 'Random' : fmt(v));
 
-/** The game options as a small grid of name and value, shown under Game settings on the start screen. */
+/** How many of `n` marks to light for value v of max: none only at 0, all only at max. */
+const marks = (v: number, max: number, n = 5) => (v <= 0 ? 0 : Math.max(1, Math.min(n, Math.round((v / max) * n))));
+
+/**
+ * The game options as a small picture grid under Game settings on the start screen:
+ * trees, coins and hexes lit to show each amount, with the exact value in small print.
+ */
 function optionsSummary(): string {
   const o = settings.game;
-  const d = sliderDefs(o);
-  const val = (k: SliderKey) => showValue(o[k], d[k].fmt);
-  const rows: [string, string][] = [
-    ['Rules', RULESET_NAMES[o.rules]],
-    ['Map', o.size === 'random' ? 'Random' : cap1(o.size)],
-    ['Trees', val('trees')],
-    ['Start money', val('startMoney')],
-    ['Regions', o.regions === 'random' ? 'Random' : o.regions === 0 ? 'Scattered' : `${o.regions} per tribe`],
-    ['Unclaimed', val('neutral')],
-    ['Special tiles', val('specialTiles')],
+  const dice = '<span class="dice">🎲</span>';
+  const row = (lit: number, n: number, glyph: (on: boolean, k: number) => string) =>
+    Array.from({ length: n }, (_, k) => glyph(k < lit, k)).join('');
+  const color = (k: number) => settings.tribes[k % settings.tribes.length].color;
+  const cell = (label: string, pic: string, value: string) =>
+    `<div><span class="k">${label}</span><span class="v">${pic}<small>${value}</small></span></div>`;
+  const rnd = (label: string) => cell(label, dice, 'Random');
+  const sizes = ['small', 'medium', 'large', 'huge'];
+  const cells = [
+    cell('Rules', o.rules === 'classic' ? iconSvg('unit', 1) : iconSvg('unit', 1) + iconSvg('unit', 1, 'scout'), RULESET_NAMES[o.rules]),
+    o.size === 'random' ? rnd('Map')
+      : cell('Map', row(sizes.indexOf(o.size) + 1, 4, (on) => meterGlyph('hex', on, '#cfe3a3')), cap1(o.size)),
+    o.trees === 'random' ? rnd('Trees') : cell('Trees', row(marks(o.trees, 0.8), 5, (on) => meterGlyph('tree', on)), pct(o.trees)),
+    o.startMoney === 'random' ? rnd('Start money')
+      : cell('Start money', row(marks(o.startMoney, 30), 5, (on) => meterGlyph('coin', on)), `${o.startMoney}`),
+    o.regions === 'random' ? rnd('Regions per tribe')
+      : o.regions === 0 ? cell('Regions per tribe', row(0, 3, (on) => meterGlyph('hex', on)), 'Scattered')
+      : cell('Regions per tribe', row(o.regions, o.regions, () => meterGlyph('hex', true, color(0))), `${o.regions}`),
+    o.neutral === 'random' ? rnd('Unclaimed land')
+      : cell('Unclaimed land', row(5 - marks(o.neutral, 0.75, 4), 5, (on, k) => meterGlyph('hex', true, on ? color(k) : '#b9b4a6')), pct(o.neutral)),
+    o.specialTiles === 'random' ? rnd('Special tiles')
+      : cell('Special tiles', TERRAIN_KINDS.map((t, k) => `<span class="${k < +o.specialTiles ? '' : 'off'}">${terrainIconSvg(t)}</span>`).join(''), TILE_AMOUNTS[+o.specialTiles].name),
   ];
-  return rows.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
+  return cells.join('');
 }
 
 const GEAR_ICON = '<svg viewBox="0 0 24 24" class="ui-icon" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="16" cy="6" r="2.2" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="10" cy="12" r="2.2" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="18" cy="18" r="2.2" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>';

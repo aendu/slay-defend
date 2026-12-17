@@ -228,9 +228,9 @@ button.buy .caret { font-size: 12px; opacity: .6; margin-left: -2px; }
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 4px 0;
+  padding: 2px 0;
 }
-.seat .swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--ink); }
+.seat .swatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--ink); }
 .seat .name { flex: 1; font-weight: 600; }
 .seat button { width: 96px; }
 .seat button.human { background: var(--accent); color: #fff; }
@@ -306,7 +306,7 @@ button.buy .icon { width: 34px; height: 34px; }
 button.buy .cost { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* AI level on the setup seats */
-.seat button { width: 128px; white-space: nowrap; padding-left: 6px; padding-right: 6px; }
+.seat button { width: 128px; height: 36px; min-height: 36px; font-size: 15px; white-space: nowrap; padding-left: 6px; padding-right: 6px; }
 .seat button.ai.easy { background: #dfe9d8; }
 .seat button.ai.normal { background: #e2ddd0; }
 .seat button.ai.hard { background: #f0d3cf; }
@@ -337,17 +337,17 @@ button.buy .cost { font-size: 17px; font-weight: 700; font-variant-numeric: tabu
 .start-hero {
   position: relative;
   text-align: center;
-  padding: calc(28px + var(--safe-t)) 20px 22px;
+  padding: calc(20px + var(--safe-t)) 20px 16px;
 }
 .start-menu-btn { position: absolute; top: calc(8px + var(--safe-t)); right: 10px; color: #fff; font-size: 26px; width: 44px; height: 44px; }
-.start-hero h1 { margin: 12px 0 2px; font-size: 26px; letter-spacing: 0.2px; }
+.start-hero h1 { margin: 8px 0 2px; font-size: 24px; letter-spacing: 0.2px; }
 .start-hero .sub { color: #cfe0ec; font-size: 15px; }
 .app-icon-btn {
   padding: 0;
   background: none;
-  width: 104px;
-  height: 104px;
-  border-radius: 24px;
+  width: 80px;
+  height: 80px;
+  border-radius: 19px;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35), 0 10px 28px rgba(0, 0, 0, 0.4);
   transition: transform 0.12s;
 }
@@ -360,12 +360,12 @@ button.buy .cost { font-size: 17px; font-weight: 700; font-variant-numeric: tabu
   background: var(--panel);
   color: var(--ink);
   border-radius: 22px 22px 0 0;
-  padding: 18px 18px calc(16px + var(--safe-b));
+  padding: 14px 18px calc(14px + var(--safe-b));
   width: 100%;
   max-width: 520px;
   margin: 0 auto;
 }
-.start-sheet .label { margin-top: 4px; }
+.start-sheet .label { margin-top: 0; }
 .start-sheet .label .hint { font-weight: 400; }
 .start-sheet .wide { width: 100%; margin-bottom: 10px; }
 .start-sheet .seats { margin-top: 4px; }
@@ -376,13 +376,19 @@ button.buy .cost { font-size: 17px; font-weight: 700; font-variant-numeric: tabu
 .opts-edit { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: 10px; }
 .opts-edit .ui-icon { width: 22px; height: 22px; }
 .opts {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 6px 22px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px;
   background: #fff; border: 1px solid #e3ddcc; border-radius: 14px; padding: 10px 14px; cursor: pointer;
 }
 .opts:active { background: #f6f2e6; }
-.opts div { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; line-height: 1.3; min-width: 0; }
-.opts span { color: var(--muted); white-space: nowrap; }
-.opts b { text-align: right; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.opts > div { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.opts .k { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.opts .v { display: flex; align-items: center; gap: 2px; min-height: 22px; }
+.opts .v small { margin-left: 6px; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.opts .glyph { width: 17px; height: 17px; flex: none; }
+.opts .v .icon { width: 22px; height: 22px; flex: none; }
+.opts .v .off { opacity: .22; }
+.opts .v .off .icon, .opts .v span .icon { display: block; }
+.opts .dice { font-size: 17px; line-height: 1; }
 .seat-picker-backdrop { position: fixed; inset: 0; z-index: 30; }
 .seat-picker {
   position: fixed; display: flex; flex-direction: column; gap: 4px; padding: 6px; width: 150px;

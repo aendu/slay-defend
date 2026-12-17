@@ -73,7 +73,7 @@ Status markers: **[Must]** = MVP, **[Should]** = soon after, **[Could]** = later
 ## 3. Functional requirements
 
 ### 3.1 Game setup
-- **[Must]** Setup screen: 2–6 players; each seat is *Human* or *AI*. Tapping a seat opens a small popup to pick Human, an AI level or Off in one tap. Below the seats, the game settings are shown as a small grid (Rules, Map, Trees, Start money, Regions, Unclaimed, Special tiles); a sliders icon or a tap on the grid opens Game settings.
+- **[Must]** Setup screen: 2–6 players; each seat is *Human* or *AI*. Tapping a seat opens a small popup to pick Human, an AI level or Off in one tap. Below the seats, the game settings are shown as a small picture grid (Rules as unit icons, map size as hexes, trees, coins, regions as hexes, unclaimed land as grey hexes, special tiles as their tile icons, each with its value in small print; 🎲 for random); the player rows are compact so it all fits on a phone; a sliders icon or a tap on the grid opens Game settings.
 - **[Must]** Hot-seat: with several humans, a "Pass the device to Player X — tap to start" cover screen between human turns hides the board.
 - **[Must]** Randomly generated island of hex tiles, split randomly among the players.
 - **[Must]** Game settings: map size (Small/Medium/Large/Huge), tree density, start money per region, starting regions per tribe (0 = scattered tiles), share of unclaimed land (or random).
