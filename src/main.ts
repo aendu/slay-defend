@@ -124,6 +124,9 @@ function territoryStats(): { money: number; net: number; income: number; wages: 
 /** Which buy menu is open above the buttons, if any. */
 let buyMenu: 'unit' | 'build' | null = null;
 
+/** The open buy menu shows the full list with descriptions instead of just the icons. */
+let buyDetails = false;
+
 /** The item in hand was picked automatically when the menu opened (and is refunded if the menu is just closed). */
 let autoPicked = false;
 
@@ -135,6 +138,7 @@ let autoPicked = false;
 function openBuyMenu(kind: 'unit' | 'build', cap: number) {
   if (buyMenu === kind) return closeBuyMenuByUser();
   buyMenu = kind;
+  buyDetails = false;
   const g = game!;
   const h = g.hand?.cap === cap ? g.hand : null;
   const pick: Action | null = kind === 'unit'
@@ -157,6 +161,9 @@ function closeBuyMenuByUser() {
     renderPanel();
   }
 }
+
+const EXPAND_ICON = '<svg viewBox="0 0 24 24" class="ui-icon" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const COLLAPSE_ICON = '<svg viewBox="0 0 24 24" class="ui-icon" aria-hidden="true"><path d="M20 10h-6V4M4 14h6v6M14 10l7-7M10 14l-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 interface MenuItem { icon: string; name: string; info: string; cost: number; action: Action; current: boolean }
 
@@ -243,30 +250,44 @@ function renderPanel() {
   bb.onclick = () => openBuyMenu('build', cap);
   if (!buyMenu) return;
 
-  const row = (it: MenuItem, k: number) => `
+  const row = (it: MenuItem, k: number) => buyDetails ? `
     <button class="item ${it.current ? 'current' : ''}" role="menuitem" data-k="${k}" ${!it.current && !isLegal(g, it.action) ? 'disabled' : ''}>
-      ${it.icon}<span class="txt"><b>${it.name}</b><small>${it.info}</small></span><span class="cost">${it.cost}</span></button>`;
-  let items: MenuItem[];
-  let html: string;
+      ${it.icon}<span class="txt"><b>${it.name}</b><small>${it.info}</small></span><span class="cost">${it.cost}</span></button>` : `
+    <button class="chip ${it.current ? 'current' : ''}" role="menuitem" data-k="${k}" aria-label="${it.name}, ${it.cost}" title="${it.name} · ${it.info}" ${!it.current && !isLegal(g, it.action) ? 'disabled' : ''}>
+      ${it.icon}<span class="cost">${it.cost}</span></button>`;
+  // Groups of items, each with a heading in the detailed list (a thin divider in the compact one).
+  const groups: { title: string; items: MenuItem[] }[] = [];
   if (buyMenu === 'unit') {
     const { normal, special } = unitItems(g, cap);
     const multi = isMulti(g);
     const ups = multi ? upgradeItems(g) : [];
-    items = [...ups, ...normal, ...(multi ? special : [])];
-    html = (ups.length ? '<div class="sep">Upgrade the selected unit</div>' + ups.map(row).join('') + '<div class="sep">Buy</div>' : '') +
-      normal.map((it, k) => row(it, k + ups.length)).join('') + (multi ? '<div class="sep">Special units · never merge</div>' +
-      special.map((it, k) => row(it, k + ups.length + normal.length)).join('') : '');
-  } else {
-    items = buildItems(g, cap);
-    html = items.map(row).join('');
-  }
+    if (ups.length) groups.push({ title: 'Upgrade the selected unit', items: ups });
+    groups.push({ title: ups.length ? 'Buy' : '', items: normal });
+    if (multi) groups.push({ title: 'Special units · never merge', items: special });
+  } else groups.push({ title: '', items: buildItems(g, cap) });
+  const items = groups.flatMap((gr) => gr.items);
+  let k = 0;
+  const body = groups.map((gr) => {
+    const rows = gr.items.map((it) => row(it, k++)).join('');
+    return buyDetails
+      ? (gr.title ? `<div class="sep">${gr.title}</div>` : '') + rows
+      : `<div class="chips">${rows}</div>`;
+  }).join('');
+  const title = buyMenu === 'unit' ? 'Units' : 'Buildings';
+  const html = buyDetails
+    ? `<div class="menu-head"><b>${title}</b><button class="toggle" aria-label="Show icons only" title="Show icons only">${COLLAPSE_ICON}</button></div>${body}`
+    : `<div class="compact">${body}<button class="toggle" aria-label="Show details" title="Show details">${EXPAND_ICON}</button></div>`;
   const menu = document.createElement('div');
   menu.id = 'buy-menu';
-  menu.className = buyMenu;
+  menu.className = `${buyMenu} ${buyDetails ? 'details' : 'compact'}`;
   menu.setAttribute('role', 'menu');
   menu.innerHTML = html;
   panel.append(menu);
-  menu.querySelectorAll<HTMLButtonElement>('.item').forEach((b) => {
+  menu.querySelector<HTMLButtonElement>('.toggle')!.onclick = () => {
+    buyDetails = !buyDetails;
+    renderPanel();
+  };
+  menu.querySelectorAll<HTMLButtonElement>('.item, .chip').forEach((b) => {
     b.onclick = () => {
       const it = items[+b.dataset.k!];
       buyMenu = null;
@@ -786,6 +807,31 @@ const isStandalone = () =>
 const isIos = () => !/android/i.test(navigator.userAgent)
   && (/iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 
+const LIVE_URL = 'https://aendu.github.io/slay-defend/';
+const SHARE_ICON = '<svg viewBox="0 0 24 24" class="ui-icon" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+/** Shares a link to the game (the beta's own link on the beta), or copies it where sharing isn't offered (the button says so). */
+async function shareApp() {
+  const url = location.hostname.endsWith('github.io') ? location.origin + location.pathname : LIVE_URL;
+  const data = { title: 'Slay + Defend', text: 'Grow your territory, pay your army and take the whole island.', url };
+  if (navigator.share) {
+    try { await navigator.share(data); } catch { /* closed by the user */ }
+    return;
+  }
+  const label = document.querySelector('#about-share span');
+  const say = (text: string, ms: number) => {
+    if (!label) return;
+    label.textContent = text;
+    setTimeout(() => (label.textContent = 'Share app'), ms);
+  };
+  try {
+    await navigator.clipboard.writeText(url);
+    say('Link copied', 2000);
+  } catch {
+    say(url, 6000);
+  }
+}
+
 function showAbout(back: () => void) {
   const installed = isStandalone();
   showOverlay(`
@@ -795,6 +841,7 @@ function showAbout(back: () => void) {
       <div class="version">Version ${__APP_VERSION__}</div>
       <p>A small strategy game for your phone: grow your territory, pay your army and take the whole island.</p>
       <a href="#" id="about-rules" class="link">How to play</a>
+      <div><button id="about-share" class="share-btn">${SHARE_ICON}<span>Share app</span></button></div>
       <div id="install-help" class="hint" hidden></div>
       <div class="stack">
         <button id="install" class="primary" ${installed ? 'disabled' : ''}>${installed ? 'Installed on this device' : 'Install as app'}</button>
@@ -807,6 +854,7 @@ function showAbout(back: () => void) {
     showHowTo(() => showAbout(back));
   };
   $('about-close').onclick = back;
+  $('about-share').onclick = shareApp;
   $('install').onclick = async () => {
     const help = $('install-help');
     if (installPrompt) {

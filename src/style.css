@@ -155,6 +155,28 @@ button.buy .caret { font-size: 12px; opacity: .6; margin-left: -2px; }
 #buy-menu .txt small { font-size: 12.5px; color: #5d6670; font-weight: 400; }
 #buy-menu .cost { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
 #buy-menu .sep { font-size: 12px; font-weight: 700; color: #5d6670; text-transform: uppercase; letter-spacing: .04em; padding: 8px 10px 2px; border-top: 1px solid #eee5d0; margin-top: 4px; }
+/* compact menu: just the icons, with their price, and an expand button */
+#buy-menu.compact { padding: 8px; }
+#buy-menu .compact { display: flex; flex-direction: column; gap: 6px; position: relative; padding-right: 46px; }
+#buy-menu .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+#buy-menu .chips + .chips { padding-top: 6px; border-top: 1px solid #eee5d0; }
+#panel #buy-menu .chip {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
+  width: 52px; height: 58px; padding: 2px; background: transparent; border-radius: 10px;
+}
+#panel #buy-menu .chip:not(:disabled):active { background: #efe9d8; }
+#panel #buy-menu .chip.current { background: #f2c94c; }
+#buy-menu .chip:disabled { opacity: .35; }
+#buy-menu .chip .icon { width: 34px; height: 34px; }
+#buy-menu .chip .cost { font-size: 13px; line-height: 1; }
+#panel #buy-menu .toggle {
+  width: 44px; height: 44px; padding: 0; margin-left: auto; background: transparent; border-radius: 10px;
+  display: flex; align-items: center; justify-content: center; color: var(--ink);
+}
+#panel #buy-menu .compact .toggle { position: absolute; top: 6px; right: 0; }
+#buy-menu .toggle .ui-icon { width: 20px; height: 20px; }
+#buy-menu .menu-head { display: flex; align-items: center; padding: 0 0 0 10px; }
+#buy-menu .menu-head b { font-size: 16px; }
 #actionbar { padding-bottom: calc(8px + var(--safe-b)); }
 #panel button, #actionbar button { height: 48px; padding: 0 8px; }
 #panel button.holding { background: #f2c94c; }
@@ -356,6 +378,8 @@ button.buy .cost { font-size: 17px; font-weight: 700; font-variant-numeric: tabu
 .about .version { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
 .about p { color: var(--ink); }
 .about .link { display: inline-block; margin: 8px 0 4px; color: var(--accent); font-weight: 700; text-underline-offset: 3px; min-height: 44px; line-height: 44px; }
+.about .share-btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; font-size: 14px; border-radius: 18px; }
+.about .share-btn .ui-icon { width: 16px; height: 16px; }
 .about #install-help { margin: 4px 0; line-height: 1.4; }
 .about .made { margin-top: 16px; color: var(--muted); font-size: 13px; }
 
