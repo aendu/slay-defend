@@ -836,16 +836,16 @@ function showAbout(back: () => void) {
   const installed = isStandalone();
   showOverlay(`
     <div class="about">
+      <button id="about-close" class="icon-btn close-x about-x" aria-label="Close">✕</button>
       ${appIconSvg()}
       <h2>Project Slay + Defend</h2>
       <div class="version">Version ${__APP_VERSION__}</div>
       <p>A small strategy game for your phone: grow your territory, pay your army and take the whole island.</p>
       <a href="#" id="about-rules" class="link">How to play</a>
-      <div><button id="about-share" class="share-btn">${SHARE_ICON}<span>Share app</span></button></div>
       <div id="install-help" class="hint" hidden></div>
       <div class="stack">
         <button id="install" class="primary" ${installed ? 'disabled' : ''}>${installed ? 'Installed on this device' : 'Install as app'}</button>
-        <button id="about-close">Close</button>
+        <button id="about-share" class="share-btn">${SHARE_ICON}<span>Share app</span></button>
       </div>
       <p class="made">Made with love by Kramer Künstler</p>
     </div>`);
