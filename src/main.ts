@@ -657,7 +657,7 @@ function showSetup() {
     <div class="seat">
       <span class="swatch" style="background:${settings.tribes[p].color}"></span>
       <span class="name">${esc(settings.tribes[p].name)}</span>
-      <button data-seat="${p}" class="${k === 'human' || k === 'off' ? k : `ai ${k}`}">${SEAT_LABEL[k]}</button>
+      <button data-seat="${p}" class="${k === 'human' || k === 'off' ? k : `ai ${k}`}" aria-haspopup="menu">${SEAT_LABEL[k]}<span class="caret">▾</span></button>
     </div>`).join('');
   showFullScreen(`
     <div class="start">
@@ -668,11 +668,14 @@ function showSetup() {
         <div class="sub">Conquer the island, hex by hex.</div>
       </header>
       <section class="start-sheet">
-        <div class="label">Players <span class="hint">— tap to switch Human / AI level</span></div>
+        <div class="label">Players</div>
         <div class="seats">${seats}</div>
         <div class="start-actions">
-          <button id="game-settings">Game settings</button>
-          <div class="hint center">${optionsSummary()}</div>
+          <div class="opts-head">
+            <span class="label">Game settings</span>
+            <button id="game-settings" class="icon-btn opts-edit" aria-label="Change game settings">${GEAR_ICON}</button>
+          </div>
+          <div id="opts-summary" class="opts" role="button" tabindex="0" aria-label="Change game settings">${optionsSummary()}</div>
           <button id="start" class="primary">Start game</button>
         </div>
       </section>
@@ -680,12 +683,9 @@ function showSetup() {
   $('app-icon').onclick = () => showAbout(showSetup);
   $('start-menu').onclick = showStartMenu;
   $('game-settings').onclick = showGameSettings;
-  overlay.querySelectorAll<HTMLButtonElement>('[data-seat]').forEach((b) => (b.onclick = () => {
-    const p = +b.dataset.seat!;
-    const order: SeatKind[] = p < 2 ? ['human', 'easy', 'normal', 'hard', 'veryhard'] : ['human', 'easy', 'normal', 'hard', 'veryhard', 'off'];
-    setup.seats[p] = order[(order.indexOf(setup.seats[p]) + 1) % order.length];
-    showSetup();
-  }));
+  $('opts-summary').onclick = showGameSettings;
+  $('opts-summary').onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showGameSettings(); } };
+  overlay.querySelectorAll<HTMLButtonElement>('[data-seat]').forEach((b) => (b.onclick = () => showSeatPicker(b, +b.dataset.seat!)));
   $('start').onclick = () => {
     const seats = setup.seats
       .map((k, tribe) => ({ k, tribe }))
@@ -720,13 +720,47 @@ function sliderDefs(o: GameOptions): Record<SliderKey, { label: string; max: num
 
 const showValue = (v: OrRandom, fmt: (v: number) => string) => (v === 'random' ? 'Random' : fmt(v));
 
-/** One-line summary of the game options, shown under the Game settings button. */
+/** The game options as a small grid of name and value, shown under Game settings on the start screen. */
 function optionsSummary(): string {
   const o = settings.game;
   const d = sliderDefs(o);
-  const part = (k: SliderKey, what: string) => `${showValue(o[k], d[k].fmt).toLowerCase()}${what}`;
-  return `${RULESET_NAMES[o.rules]} rules · ${o.size === 'random' ? 'Random' : cap1(o.size)} map · ${part('trees', ' trees')} · ${part('startMoney', '')} · ` +
-    `${part('regions', o.regions === 'random' ? ' regions' : '')} · ${part('neutral', ' unclaimed')} · ${part('specialTiles', ' special tiles')}`;
+  const val = (k: SliderKey) => showValue(o[k], d[k].fmt);
+  const rows: [string, string][] = [
+    ['Rules', RULESET_NAMES[o.rules]],
+    ['Map', o.size === 'random' ? 'Random' : cap1(o.size)],
+    ['Trees', val('trees')],
+    ['Start money', val('startMoney')],
+    ['Regions', o.regions === 'random' ? 'Random' : o.regions === 0 ? 'Scattered' : `${o.regions} per tribe`],
+    ['Unclaimed', val('neutral')],
+    ['Special tiles', val('specialTiles')],
+  ];
+  return rows.map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
+}
+
+const GEAR_ICON = '<svg viewBox="0 0 24 24" class="ui-icon" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="16" cy="6" r="2.2" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="10" cy="12" r="2.2" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="18" cy="18" r="2.2" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>';
+
+/** A small menu next to a seat's button to pick Human, an AI level or Off in one tap. */
+function showSeatPicker(btn: HTMLElement, p: number) {
+  overlay.querySelector('.seat-picker-backdrop')?.remove();
+  const order: SeatKind[] = p < 2 ? ['human', 'easy', 'normal', 'hard', 'veryhard'] : ['human', 'easy', 'normal', 'hard', 'veryhard', 'off'];
+  const back = document.createElement('div');
+  back.className = 'seat-picker-backdrop';
+  back.innerHTML = `<div class="seat-picker" role="menu">${order.map((k) => `
+    <button role="menuitemradio" aria-checked="${setup.seats[p] === k}" data-k="${k}" class="${k === 'human' || k === 'off' ? k : `ai ${k}`} ${setup.seats[p] === k ? 'current' : ''}">${SEAT_LABEL[k]}</button>`).join('')}</div>`;
+  overlay.append(back);
+  const menu = back.querySelector<HTMLElement>('.seat-picker')!;
+  // Under the button, or above it when there is no room below.
+  const r = btn.getBoundingClientRect();
+  const h = menu.offsetHeight;
+  const top = r.bottom + 4 + h > innerHeight - 8 ? r.top - 4 - h : r.bottom + 4;
+  menu.style.top = `${Math.max(8, top)}px`;
+  menu.style.left = `${Math.max(8, r.right - menu.offsetWidth)}px`;
+  back.onclick = (e) => { if (e.target === back) back.remove(); };
+  menu.querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.onclick = () => {
+    setup.seats[p] = b.dataset.k as SeatKind;
+    showSetup();
+  }));
+  menu.querySelector<HTMLButtonElement>('.current')?.focus();
 }
 
 function showGameSettings() {
