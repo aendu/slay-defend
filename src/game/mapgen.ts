@@ -34,7 +34,7 @@ export interface GameOptions {
   trees: OrRandom;
   /** Coins in each starting capital, 0..30, or 'random'. */
   startMoney: OrRandom;
-  /** Starting regions per player; 0 = tiles scattered at random (classic); or 'random'. */
+  /** Starting regions per player, at least 1; or 'random'. */
   regions: OrRandom;
   /** Share of land nobody owns at the start, 0..0.75, or 'random'. */
   neutral: OrRandom;
@@ -83,7 +83,7 @@ export function newGame(seats: Seat[], options: Partial<GameOptions>, seed: numb
     size,
     trees: pick(o.trees, 0, 0.8, false),
     startMoney: pick(o.startMoney, 0, 30, true),
-    regions: pick(o.regions, 0, MAX_REGIONS[size], true),
+    regions: pick(o.regions, 1, MAX_REGIONS[size], true),
     neutral: pick(o.neutral, 0, 0.75, false),
   };
   const [w, h] = MAP_SIZES[opt.size];
@@ -189,15 +189,15 @@ export function newGame(seats: Seat[], options: Partial<GameOptions>, seed: numb
 
   // How much land is owned at the start; the rest stays unclaimed (owner -1).
   const neutral = opt.neutral;
-  const owned = Math.round(land.length * (1 - neutral));
   const n = seats.length;
+  // Every tribe needs some land to play with: at least 4 tiles each, whatever the unclaimed share.
+  const owned = Math.min(land.length, Math.max(n * 4, Math.round(land.length * (1 - neutral))));
+  // And every region at least 3 tiles (a capital and room to buy), so fewer regions when land is short.
+  const regions = Math.max(1, Math.min(opt.regions, Math.floor(owned / (n * 3))));
 
-  if (opt.regions <= 0) {
-    // Classic: owned tiles scattered at random, dealt out evenly.
-    shuffled(land).slice(0, owned).forEach((i, k) => (tiles[i].owner = k % n));
-  } else {
+  {
     // Each player gets `regions` compact blobs, grown one tile per round so they stay even.
-    const count = n * opt.regions;
+    const count = n * regions;
     const size = Math.max(2, Math.floor(owned / count));
     const region = new Map<number, number>(); // tile -> region id
     const sameOwnerElsewhere = (i: number, r: number) =>
@@ -229,6 +229,13 @@ export function newGame(seats: Seat[], options: Partial<GameOptions>, seed: numb
       });
     }
     for (const [i, r] of region) tiles[i].owner = r % n;
+  }
+  // A region boxed in by its neighbours can stay a single tile: no capital, no use. Such
+  // lone tiles become unclaimed land (unless that is all the tribe has).
+  for (const i of land) {
+    const p = tiles[i].owner;
+    if (p < 0 || neighbors(i, w, h).some((x) => tiles[x].owner === p)) continue;
+    if (land.some((x) => x !== i && tiles[x].owner === p)) tiles[i].owner = -1;
   }
 
   const players: Player[] = seats.map((st, p) => {

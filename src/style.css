@@ -394,11 +394,17 @@ button.buy .cost { font-size: 17px; font-weight: 700; font-variant-numeric: tabu
 .opts .dice { font-size: 17px; line-height: 1; }
 .popover-backdrop { position: fixed; inset: 0; z-index: 30; }
 .opt-pop {
-  position: fixed; width: min(320px, calc(100vw - 24px)); padding: 12px 14px 14px;
+  position: fixed; width: min(340px, calc(100vw - 24px)); padding: 12px 12px 14px;
   background: #fff; border-radius: 16px; box-shadow: 0 8px 28px rgba(0, 0, 0, .35); color: var(--ink);
 }
 .opt-pop .pop-title { font-weight: 700; margin-bottom: 8px; }
 .opt-pop .slider { margin-top: 0; }
+.opt-pop { font-size: 14px; }
+.opt-pop .seg { gap: 4px; }
+.opt-pop .seg button { font-size: 13px; padding: 0 2px; min-width: 0; white-space: nowrap; }
+.opt-pop .seg button.dice { flex: 0 0 38px; font-size: 16px; }
+.opt-pop .choice b { font-size: 14.5px; }
+.opt-pop .choice small { font-size: 12px; }
 .opt-pop .seg { margin: 0; }
 .opt-pop .hint { margin-top: 4px; }
 .opt-pop .choice {

@@ -52,7 +52,7 @@ function cleanOptions(raw?: Partial<GameOptions>): GameOptions {
     size,
     trees: orRandom(raw?.trees, (v) => clamp(v, 0, 0.8, 0.15)),
     startMoney: orRandom(raw?.startMoney, (v) => clamp(v, 0, 30, 10)),
-    regions: orRandom(raw?.regions, (v) => Math.round(clamp(v, 0, maxRegions, 3))),
+    regions: orRandom(raw?.regions, (v) => Math.round(clamp(v, 1, maxRegions, 3))),
     neutral: orRandom(raw?.neutral, (v) => clamp(v, 0, 0.75, 0.2)),
     rules: raw?.rules === 'multi' ? 'multi' : 'classic',
     // Before 1.3 this was a switch: on = "some"; off was the default, so it becomes today's default.
